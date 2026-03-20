@@ -1,14 +1,10 @@
 ﻿using CryptoExchange.Net.Objects;
-using CryptoExchange.Net.SharedApis;
 using CryptoManager.Net.Models.Response;
 using CryptoManager.Net.UI.Authorization;
-using CryptoManager.Net.UI.Models;
 using CryptoManager.Net.UI.Models.ApiModels.Response;
-using Jose;
 using Microsoft.AspNetCore.Components.Authorization;
 using System.Collections.Concurrent;
 using System.Data;
-using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;

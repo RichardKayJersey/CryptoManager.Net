@@ -49,7 +49,6 @@ namespace CryptoManager.Net.Database
 		                        LEFT JOIN ExchangeAssets a ON ub.Asset = a.Asset
 		                        LEFT JOIN FiatPrices f ON ub.Asset = f.Id
 		                        GROUP BY ub.UserId, ub.Total
-		                        ORDER BY UsdValue DESC OFFSET 0 ROWS
 	                        ) userExternalStats
 	                        GROUP BY userExternalStats.UserId
                     ");
@@ -86,7 +85,6 @@ namespace CryptoManager.Net.Database
                     LEFT JOIN FiatPrices f ON ub.Asset = f.Id
                     WHERE ub.UserId = {userId} AND ub.Total > 0
                     GROUP BY ub.Exchange, ub.Asset, ub.Available, ub.Total
-                    ORDER BY UsdValue DESC OFFSET 0 ROWS
                 ");
             }
             else
@@ -113,7 +111,6 @@ namespace CryptoManager.Net.Database
                     LEFT JOIN FiatPrices f ON ub.Asset = f.Id
                     WHERE ub.UserId = {userId} AND ub.Exchange = {exchange} AND ub.Total > 0
                     GROUP BY ub.Exchange, ub.Asset, ub.Available, ub.Total
-                    ORDER BY UsdValue DESC OFFSET 0 ROWS
                 ");
             }
         }
@@ -143,9 +140,7 @@ namespace CryptoManager.Net.Database
                 LEFT JOIN FiatPrices f ON ub.Asset = f.Id
                 WHERE ub.UserId = {userId}
                 GROUP BY ub.Id, ub.Asset, ub.Total
-                ORDER BY UsdValue DESC OFFSET 0 ROWS
             ");
-
         }
 
         /// <summary>
@@ -176,12 +171,9 @@ namespace CryptoManager.Net.Database
 	                LEFT JOIN FiatPrices f ON ub.Asset = f.Id
 	                WHERE ub.UserId = {userId} AND ub.Total > 0
 	                GROUP BY ub.Exchange, ub.Asset, ub.Available, ub.Total
-	                ORDER BY UsdValue DESC OFFSET 0 ROWS
                 ) UserBalances
                 GROUP BY Asset
-                ORDER BY UsdValue DESC OFFSET 0 ROWS
             ");
-
         }
     }
 }

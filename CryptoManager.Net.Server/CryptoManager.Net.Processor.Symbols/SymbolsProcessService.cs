@@ -15,10 +15,11 @@ namespace CryptoManager.Net.Processor.Symbols
         IProcessInput<Symbol> processInput,
         IPublishOutput<PendingAssetCalculation> assetCalcOutput,
         IDbContextFactory<TrackerContext> dbContextFactory,
-        TableWriteLock tableWriteLock)
+        TableWriteLock tableWriteLock,
+        SymbolDataCache symbolCache)
         : IBackgroundService
     {
-        private CancellationToken _stoppingToken = default;
+        private CancellationToken _stoppingToken;
         private readonly ILogger _logger = logger;
         private readonly string[] _usdStableAssets = configuration.GetValue<string>("UsdStableAssets")!.Split(";");
         private readonly string[] _fiatAssets = configuration.GetValue<string>("FiatAssets")!.Split(";");
@@ -49,24 +50,29 @@ namespace CryptoManager.Net.Processor.Symbols
             var symbols = new List<ExchangeSymbol>();
             foreach (var item in update.Data)
             {
-                var id = $"{update.Exchange}-{item.BaseAsset.ToUpperInvariant()}-{item.QuoteAsset.ToUpperInvariant()}";
+                var baseAsset = item.BaseAsset.ToUpperInvariant();
+                var quoteAsset = item.QuoteAsset.ToUpperInvariant();
+                var id = $"{update.Exchange}-{baseAsset}-{quoteAsset}";
+                var baseAssetType = GetAssetType(item.BaseAsset, true);
+                var quoteAssetType = GetAssetType(item.QuoteAsset, false);
+
                 var symbol = new ExchangeSymbol
                 {
                     Id = id,
                     Exchange = update.Exchange!,
-                    BaseAssetExchangeId = $"{update.Exchange}-{item.BaseAsset.ToUpperInvariant()}",
-                    QuoteAssetExchangeId = $"{update.Exchange}-{item.QuoteAsset.ToUpperInvariant()}",
+                    BaseAssetExchangeId = $"{update.Exchange}-{baseAsset}",
+                    QuoteAssetExchangeId = $"{update.Exchange}-{quoteAsset}",
                     Name = item.Name,
-                    BaseAsset = item.BaseAsset.ToUpperInvariant(),
-                    QuoteAsset = item.QuoteAsset.ToUpperInvariant(),
+                    BaseAsset = baseAsset,
+                    QuoteAsset = quoteAsset,
                     MinNotionalValue = item.MinNotionalValue,
                     MinTradeQuantity = item.MinTradeQuantity,
                     PriceDecimals = item.PriceDecimals,
                     PriceSignificantFigures = item.PriceSignificantFigures,
                     QuantityDecimals = item.QuantityDecimals,
                     QuantityStep = item.QuantityStep,
-                    BaseAssetType = GetAssetType(item.BaseAsset, true),
-                    QuoteAssetType = GetAssetType(item.QuoteAsset, false),
+                    BaseAssetType = baseAssetType,
+                    QuoteAssetType = quoteAssetType,
                     Enabled = item.Trading,
                     UpdateTime = DateTime.UtcNow,
                     DeleteTime = null
@@ -74,6 +80,9 @@ namespace CryptoManager.Net.Processor.Symbols
 
                 symbols.Add(symbol);
                 exchangeSymbols.Remove(id);
+
+                // Update in-memory cache with asset type metadata
+                symbolCache.UpdateMetadata(id, update.Exchange!, baseAsset, quoteAsset, baseAssetType, quoteAssetType);
             }
 
             // Any symbols no longer returned should be set to deleted in DB
@@ -94,6 +103,9 @@ namespace CryptoManager.Net.Processor.Symbols
                     UpdateTime = DateTime.UtcNow,
                     DeleteTime = DateTime.UtcNow
                 });
+
+                // Remove de-listed symbols from cache
+                symbolCache.Remove(item);
             }
 
             var exchangeLock = tableWriteLock.For("Symbols", update.Exchange);

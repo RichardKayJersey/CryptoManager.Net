@@ -20,6 +20,7 @@ using CryptoManager.Net.Subscriptions.User;
 using CryptoManager.Net.Websockets;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
+using CryptoManager.Net.Processor.AssetCalculation;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -72,6 +73,7 @@ builder.Services.AddHostedService<MigrationManager>();
 builder.Services.AddHostedService<BackgroundServiceManager>();
 builder.Services.AddAsSingletonAndHostedService<WebsocketManager>();
 builder.Services.AddSingleton<TableWriteLock>();
+builder.Services.AddSingleton<SymbolDataCache>();
 
 builder.Services.AddDbContextFactory<TrackerContext>(efOptions =>
 {

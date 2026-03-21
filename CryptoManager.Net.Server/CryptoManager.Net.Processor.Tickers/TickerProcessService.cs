@@ -13,10 +13,11 @@ namespace CryptoManager.Net.Processor.Tickers
         IProcessInput<Ticker> processInput,
         IPublishOutput<PendingAssetCalculation> publishOutput,
         IDbContextFactory<TrackerContext> dbContextFactory,
-        TableWriteLock tableWriteLock)
+        TableWriteLock tableWriteLock,
+        SymbolDataCache symbolCache)
         : IBackgroundService
     {
-        private CancellationToken _stoppingToken = default;
+        private CancellationToken _stoppingToken;
         private readonly ILogger _logger = logger;
 
         public async Task ExecuteAsync(CancellationToken ct)
@@ -39,9 +40,13 @@ namespace CryptoManager.Net.Processor.Tickers
             var symbols = new List<ExchangeSymbol>(update.Data.Count());
             foreach (var item in update.Data)
             {
+                var baseAsset = item.BaseAsset.ToUpperInvariant();
+                var quoteAsset = item.QuoteAsset.ToUpperInvariant();
+                var symbolId = $"{item.Exchange}-{baseAsset}-{quoteAsset}";
+
                 var symbol = new ExchangeSymbol
                 {
-                    Id = $"{item.Exchange}-{item.BaseAsset.ToUpperInvariant()}-{item.QuoteAsset.ToUpperInvariant()}",
+                    Id = symbolId,
                     Exchange = item.Exchange,
                     ChangePercentage = item.ChangePercentage,
                     LastPrice = ClampValue(item.LastPrice),
@@ -57,24 +62,24 @@ namespace CryptoManager.Net.Processor.Tickers
                 if (symbol.QuoteVolume == null)
                 {
                     if (symbol is { LowPrice: not null, HighPrice: not null })
-                        // Take average of high/low price as avg price
                         symbol.QuoteVolume = (symbol.LowPrice.Value + symbol.HighPrice.Value) / 2 * symbol.Volume;
                     if (symbol.ChangePercentage.HasValue)
-                        // Take half of change percentage as avg price
                         symbol.QuoteVolume = (symbol.LastPrice * Math.Abs((symbol.ChangePercentage.Value / 200) - 1)) * symbol.Volume;
                     else
-                        // Fallback to last price as avg price     
                         symbol.QuoteVolume = symbol.LastPrice * symbol.Volume;
                 }
 
                 if (symbol.Volume == null)
                 {
                     if (symbol.LastPrice != null)
-                        // Take the quote asset divided by the last price. Not very accurate..
                         symbol.Volume = symbol.QuoteVolume / symbol.LastPrice;
                 }
 
                 symbols.Add(symbol);
+
+                // Update in-memory cache so AssetCalculationProcessService doesn't need to re-query
+                symbolCache.UpdatePrice(symbolId, item.Exchange, baseAsset, quoteAsset,
+                    symbol.LastPrice, symbol.Volume, symbol.ChangePercentage, item.TickerType);
             }
 
             var bulkConfig = new BulkConfig
@@ -94,7 +99,6 @@ namespace CryptoManager.Net.Processor.Tickers
             };
 
             // Group by exchange and write per-exchange with per-exchange locks
-            // This allows concurrent writes to different exchanges while preventing deadlocks
             var exchangeGroups = symbols.GroupBy(x => x.Exchange).ToList();
             var tasks = exchangeGroups.Select(async group =>
             {
@@ -126,7 +130,7 @@ namespace CryptoManager.Net.Processor.Tickers
             });
         }
 
-        private decimal? ClampValue(decimal? value)
+        private static decimal? ClampValue(decimal? value)
         {
             switch (value)
             {

@@ -86,7 +86,11 @@ namespace CryptoManager.Net.Publisher.Tickers
                     if (waitTime < TimeSpan.FromMilliseconds(1))
                         waitTime = TimeSpan.FromMilliseconds(1);
 
-                    try { await Task.Delay(waitTime, _stoppingToken); } catch { }
+                    try { await Task.Delay(waitTime, _stoppingToken); }
+                    catch
+                    {
+                        // ignored
+                    }
                 }
                 catch (Exception ex)
                 {

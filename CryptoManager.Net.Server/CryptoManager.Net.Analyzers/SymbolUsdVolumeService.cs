@@ -7,18 +7,10 @@ using Microsoft.Extensions.Logging;
 
 namespace CryptoManager.Net.Analyzers
 {
-    public class SymbolUsdVolumeService : IBackgroundService
+    public class SymbolUsdVolumeService(ILogger<SymbolUsdVolumeService> logger, IDbContextFactory<TrackerContext> contextFactory, TableWriteLock tableWriteLock)
+        : IBackgroundService
     {
-        private readonly ILogger _logger;
-        private readonly IDbContextFactory<TrackerContext> _contextFactory;
-        private readonly SemaphoreSlim _symbolsLock;
-
-        public SymbolUsdVolumeService(ILogger<SymbolUsdVolumeService> logger, IDbContextFactory<TrackerContext> contextFactory, TableWriteLock tableWriteLock)
-        {
-            _logger = logger;
-            _contextFactory = contextFactory;
-            _symbolsLock = tableWriteLock.For("Symbols");
-        }
+        private readonly ILogger _logger = logger;
 
         public async Task ExecuteAsync(CancellationToken ct)
         {
@@ -33,7 +25,7 @@ namespace CryptoManager.Net.Analyzers
         {
             try
             {
-                await using var context = _contextFactory.CreateDbContext();
+                await using var context = await contextFactory.CreateDbContextAsync(ct);
 
                 // Get fiat prices
                 var fiatPrices = await context.FiatPrices.ToListAsync(ct);
@@ -85,29 +77,42 @@ namespace CryptoManager.Net.Analyzers
                     data.Add(new ExchangeSymbol
                     {
                         Id = symbol.Id,
+                        Exchange = symbol.Exchange,
                         UsdVolume = symbol.QuoteVolume * quotePrice!.Value,
                         UpdateTime = DateTime.UtcNow
                     });
                 }
 
-                await _symbolsLock.WaitAsync(ct);
-                try
+                var bulkConfig = new BulkConfig
                 {
-                    await context.BulkInsertOrUpdateAsync(data, new BulkConfig
+                    PropertiesToInclude = new List<string>
                     {
-                        PropertiesToInclude = new List<string>
-                        {
-                            nameof(ExchangeSymbol.Id),
-                            nameof(ExchangeSymbol.UsdVolume),
-                            nameof(ExchangeSymbol.UpdateTime)
-                        },
-                        WithHoldlock = false
-                    });
-                }
-                finally
+                        nameof(ExchangeSymbol.Id),
+                        nameof(ExchangeSymbol.UsdVolume),
+                        nameof(ExchangeSymbol.UpdateTime)
+                    },
+                    WithHoldlock = false
+                };
+
+                // Group by exchange and write per-exchange with per-exchange locks
+                // This allows concurrent writes to different exchanges while preventing deadlocks
+                var exchangeGroups = data.GroupBy(x => x.Exchange).ToList();
+                var tasks = exchangeGroups.Select(async group =>
                 {
-                    _symbolsLock.Release();
-                }
+                    var exchangeLock = tableWriteLock.For("Symbols", group.Key);
+                    await exchangeLock.WaitAsync(ct);
+                    try
+                    {
+                        await using var writeContext = await contextFactory.CreateDbContextAsync(ct);
+                        await writeContext.BulkInsertOrUpdateAsync(group.ToList(), bulkConfig, cancellationToken: ct);
+                    }
+                    finally
+                    {
+                        exchangeLock.Release();
+                    }
+                });
+
+                await Task.WhenAll(tasks);
             }
             catch (Exception ex)
             {

@@ -9,36 +9,20 @@ using Microsoft.Extensions.Logging;
 
 namespace CryptoManager.Net.Processor.Symbols
 {
-    public class SymbolsProcessService : IBackgroundService
+    public class SymbolsProcessService(
+        IConfiguration configuration,
+        ILogger<SymbolsProcessService> logger,
+        IProcessInput<Symbol> processInput,
+        IPublishOutput<PendingAssetCalculation> assetCalcOutput,
+        IDbContextFactory<TrackerContext> dbContextFactory,
+        TableWriteLock tableWriteLock)
+        : IBackgroundService
     {
         private CancellationToken _stoppingToken = default;
-        private readonly ILogger _logger;
-        private readonly string[] _usdStableAssets;
-        private readonly string[] _fiatAssets;
-        private readonly string[] _leveragedTokens;
-        private readonly IProcessInput<Symbol> _processInput;
-        private readonly IPublishOutput<PendingAssetCalculation> _assetCalcOutput;
-        private readonly IDbContextFactory<TrackerContext> _dbContextFactory;
-        private readonly SemaphoreSlim _symbolsLock;
-
-        public SymbolsProcessService(
-            IConfiguration configuration,
-            ILogger<SymbolsProcessService> logger,
-            IProcessInput<Symbol> processInput,
-            IPublishOutput<PendingAssetCalculation> assetCalcOutput,
-            IDbContextFactory<TrackerContext> dbContextFactory,
-            TableWriteLock tableWriteLock)
-        {
-            _logger = logger;
-            _processInput = processInput;
-            _assetCalcOutput = assetCalcOutput;
-            _dbContextFactory = dbContextFactory;
-            _symbolsLock = tableWriteLock.For("Symbols");
-
-            _usdStableAssets = configuration.GetValue<string>("UsdStableAssets")!.Split(";");
-            _fiatAssets = configuration.GetValue<string>("FiatAssets")!.Split(";");
-            _leveragedTokens = configuration.GetValue<string>("LeveragedTokens")!.Split(";");
-        }
+        private readonly ILogger _logger = logger;
+        private readonly string[] _usdStableAssets = configuration.GetValue<string>("UsdStableAssets")!.Split(";");
+        private readonly string[] _fiatAssets = configuration.GetValue<string>("FiatAssets")!.Split(";");
+        private readonly string[] _leveragedTokens = configuration.GetValue<string>("LeveragedTokens")!.Split(";");
 
         public async Task ExecuteAsync(CancellationToken ct)
         {
@@ -47,7 +31,7 @@ namespace CryptoManager.Net.Processor.Symbols
             _logger.LogDebug("Starting SymbolService");
             while (!_stoppingToken.IsCancellationRequested)
             {
-                var input = await _processInput.ReadAsync(ct);
+                var input = await processInput.ReadAsync(ct);
                 if (input != null)
                     await ProcessAsync(input);
             }
@@ -57,7 +41,7 @@ namespace CryptoManager.Net.Processor.Symbols
 
         private async Task ProcessAsync(PublishItem<Symbol> update)
         {
-            await using var context = _dbContextFactory.CreateDbContext();
+            await using var context = await dbContextFactory.CreateDbContextAsync(_stoppingToken);
 
             // Get the names of all symbols for the exchange currently in the DB so we know which ones are no longer returned
             var exchangeSymbols = await context.Symbols.Where(x => x.Exchange == update.Exchange && x.DeleteTime == null).Select(x => x.Id).ToHashSetAsync();
@@ -112,9 +96,10 @@ namespace CryptoManager.Net.Processor.Symbols
                 });
             }
 
+            var exchangeLock = tableWriteLock.For("Symbols", update.Exchange);
             try
             {
-                await _symbolsLock.WaitAsync();
+                await exchangeLock.WaitAsync(_stoppingToken);
                 try
                 {
                     await context.BulkInsertOrUpdateAsync(symbols, new BulkConfig
@@ -140,11 +125,11 @@ namespace CryptoManager.Net.Processor.Symbols
                             nameof(ExchangeSymbol.DeleteTime)
                         ],
                         WithHoldlock = false
-                    });
+                    }, cancellationToken: _stoppingToken);
                 }
                 finally
                 {
-                    _symbolsLock.Release();
+                    exchangeLock.Release();
                 }
             }
             catch (Exception ex)
@@ -156,7 +141,7 @@ namespace CryptoManager.Net.Processor.Symbols
             {
                 try
                 {
-                    await _symbolsLock.WaitAsync();
+                    await exchangeLock.WaitAsync(_stoppingToken);
                     try
                     {
                         await context.BulkInsertOrUpdateAsync(symbolsToRemove, new BulkConfig
@@ -175,15 +160,15 @@ namespace CryptoManager.Net.Processor.Symbols
                                 nameof(ExchangeSymbol.DeleteTime)
                             ],
                             WithHoldlock = false
-                        });
+                        }, cancellationToken: _stoppingToken);
                     }
                     finally
                     {
-                        _symbolsLock.Release();
+                        exchangeLock.Release();
                     }
 
                     // When a symbol is removed the asset stats should be recalculated
-                    await _assetCalcOutput.PublishAsync(new PublishItem<PendingAssetCalculation>
+                    await assetCalcOutput.PublishAsync(new PublishItem<PendingAssetCalculation>
                     {
                         Data = symbolsToRemove.Select(x => new PendingAssetCalculation { Exchange = x.Exchange, Asset = x.Id.Split('-')[1] })
                     });
@@ -203,7 +188,7 @@ namespace CryptoManager.Net.Processor.Symbols
             if (_fiatAssets.Contains(asset))
                 return AssetType.Fiat;
 
-            if (checkLeveraged && _leveragedTokens.Any(x => asset.Contains(x)))
+            if (checkLeveraged && _leveragedTokens.Any(asset.Contains))
                 return AssetType.LeveragedToken;
 
             return AssetType.Crypto;

@@ -8,28 +8,16 @@ using Microsoft.Extensions.Logging;
 
 namespace CryptoManager.Net.Processor.Tickers
 {
-    public class TickerProcessService : IBackgroundService
+    public class TickerProcessService(
+        ILogger<TickerProcessService> logger,
+        IProcessInput<Ticker> processInput,
+        IPublishOutput<PendingAssetCalculation> publishOutput,
+        IDbContextFactory<TrackerContext> dbContextFactory,
+        TableWriteLock tableWriteLock)
+        : IBackgroundService
     {
         private CancellationToken _stoppingToken = default;
-        private readonly ILogger _logger;
-        private readonly IProcessInput<Ticker> _processInput;
-        private readonly IPublishOutput<PendingAssetCalculation> _publishOutput;
-        private readonly IDbContextFactory<TrackerContext> _dbContextFactory;
-        private readonly SemaphoreSlim _symbolsLock;
-
-        public TickerProcessService(
-            ILogger<TickerProcessService> logger,
-            IProcessInput<Ticker> processInput,
-            IPublishOutput<PendingAssetCalculation> publishOutput,
-            IDbContextFactory<TrackerContext> dbContextFactory,
-            TableWriteLock tableWriteLock)
-        {
-            _logger = logger;
-            _processInput = processInput;
-            _publishOutput = publishOutput;
-            _dbContextFactory = dbContextFactory;
-            _symbolsLock = tableWriteLock.For("Symbols");
-        }
+        private readonly ILogger _logger = logger;
 
         public async Task ExecuteAsync(CancellationToken ct)
         {
@@ -38,7 +26,7 @@ namespace CryptoManager.Net.Processor.Tickers
             _logger.LogDebug("Starting TickerService");
             while (!_stoppingToken.IsCancellationRequested)
             {
-                var input = await _processInput.ReadAsync(ct);
+                var input = await processInput.ReadAsync(ct);
                 if (input != null)
                     await ProcessAsync(input);
             }
@@ -48,14 +36,13 @@ namespace CryptoManager.Net.Processor.Tickers
 
         private async Task ProcessAsync(PublishItem<Ticker> update)
         {
-            var context = _dbContextFactory.CreateDbContext();
-
             var symbols = new List<ExchangeSymbol>(update.Data.Count());
             foreach (var item in update.Data)
             {
                 var symbol = new ExchangeSymbol
                 {
                     Id = $"{item.Exchange}-{item.BaseAsset.ToUpperInvariant()}-{item.QuoteAsset.ToUpperInvariant()}",
+                    Exchange = item.Exchange,
                     ChangePercentage = item.ChangePercentage,
                     LastPrice = ClampValue(item.LastPrice),
                     HighPrice = ClampValue(item.HighPrice),
@@ -69,7 +56,7 @@ namespace CryptoManager.Net.Processor.Tickers
                 // Try to derive some data if it's not returned by the API
                 if (symbol.QuoteVolume == null)
                 {
-                    if (symbol.LowPrice.HasValue && symbol.HighPrice.HasValue)
+                    if (symbol is { LowPrice: not null, HighPrice: not null })
                         // Take average of high/low price as avg price
                         symbol.QuoteVolume = (symbol.LowPrice.Value + symbol.HighPrice.Value) / 2 * symbol.Volume;
                     if (symbol.ChangePercentage.HasValue)
@@ -90,38 +77,50 @@ namespace CryptoManager.Net.Processor.Tickers
                 symbols.Add(symbol);
             }
 
-            try
+            var bulkConfig = new BulkConfig
             {
-                await _symbolsLock.WaitAsync();
+                PropertiesToInclude = [
+                    nameof(ExchangeSymbol.Id),
+                    nameof(ExchangeSymbol.ChangePercentage),
+                    nameof(ExchangeSymbol.LastPrice),
+                    nameof(ExchangeSymbol.HighPrice),
+                    nameof(ExchangeSymbol.LowPrice),
+                    nameof(ExchangeSymbol.Volume),
+                    nameof(ExchangeSymbol.QuoteVolume),
+                    nameof(ExchangeSymbol.UpdateTime),
+                    nameof(ExchangeSymbol.TickerType)
+                ],
+                WithHoldlock = false
+            };
+
+            // Group by exchange and write per-exchange with per-exchange locks
+            // This allows concurrent writes to different exchanges while preventing deadlocks
+            var exchangeGroups = symbols.GroupBy(x => x.Exchange).ToList();
+            var tasks = exchangeGroups.Select(async group =>
+            {
+                var exchangeLock = tableWriteLock.For("Symbols", group.Key);
+                await exchangeLock.WaitAsync(_stoppingToken);
                 try
                 {
-                    await context.BulkUpdateAsync(symbols, new BulkConfig
-                    {
-                        PropertiesToInclude = [
-                            nameof(ExchangeSymbol.Id),
-                            nameof(ExchangeSymbol.ChangePercentage),
-                            nameof(ExchangeSymbol.LastPrice),
-                            nameof(ExchangeSymbol.HighPrice),
-                            nameof(ExchangeSymbol.LowPrice),
-                            nameof(ExchangeSymbol.Volume),
-                            nameof(ExchangeSymbol.QuoteVolume),
-                            nameof(ExchangeSymbol.UpdateTime),
-                            nameof(ExchangeSymbol.TickerType)
-                        ],
-                        WithHoldlock = false
-                    });
+                    await using var context = await dbContextFactory.CreateDbContextAsync(_stoppingToken);
+                    await context.BulkUpdateAsync(group.ToList(), bulkConfig, cancellationToken: _stoppingToken);
                 }
                 finally
                 {
-                    _symbolsLock.Release();
+                    exchangeLock.Release();
                 }
+            });
+
+            try
+            {
+                await Task.WhenAll(tasks);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to process Ticker update");
             }
 
-            await _publishOutput.PublishAsync(new PublishItem<PendingAssetCalculation>
+            await publishOutput.PublishAsync(new PublishItem<PendingAssetCalculation>
             {
                 Data = update.Data.Select(x => new PendingAssetCalculation { Exchange = x.Exchange, Asset = x.BaseAsset })
             });
@@ -129,11 +128,14 @@ namespace CryptoManager.Net.Processor.Tickers
 
         private decimal? ClampValue(decimal? value)
         {
-            if (value == null)
-                return null;
-
-            if (value > 99999999999999999999m)
-                value = 99999999999999999999m;
+            switch (value)
+            {
+                case null:
+                    return null;
+                case > 99999999999999999999m:
+                    value = 99999999999999999999m;
+                    break;
+            }
 
             return Math.Round(value.Value, 8);
         }

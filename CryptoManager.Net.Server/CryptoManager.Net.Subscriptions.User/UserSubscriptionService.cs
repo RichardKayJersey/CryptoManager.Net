@@ -2,8 +2,6 @@
 using CryptoClients.Net.Models;
 using CryptoExchange.Net.Authentication;
 using CryptoExchange.Net.Objects;
-using CryptoExchange.Net.Objects.Errors;
-using CryptoExchange.Net.Objects.Sockets;
 using CryptoExchange.Net.SharedApis;
 using CryptoExchange.Net.Trackers.UserData.Objects;
 using CryptoManager.Net.Data;
@@ -21,28 +19,17 @@ namespace CryptoManager.Net.Subscriptions.User
         public Error? Error { get; set; }
     }
 
-    public class UserSubscriptionService
+    public class UserSubscriptionService(
+        ILogger<UserSubscriptionService> logger,
+        IConfiguration configuration,
+        IExchangeUserClientProvider clientProvider,
+        IExchangeTrackerFactory trackerFactory)
     {
-        private readonly ILogger _logger;
-        private readonly ConcurrentDictionary<int, SemaphoreSlim> _userSemaphores = new ConcurrentDictionary<int, SemaphoreSlim>();
+        private readonly ILogger _logger = logger;
+        private readonly ConcurrentDictionary<int, SemaphoreSlim> _userSemaphores = new();
 
-        private readonly ConcurrentDictionary<int, UserUpdateSubscription> _subscriptions = new ConcurrentDictionary<int, UserUpdateSubscription>();
-        private readonly IExchangeUserClientProvider _clientProvider;
-        private readonly IExchangeTrackerFactory _trackerFactory;
-        private readonly string[]? _enabledExchanges;
-
-        public UserSubscriptionService(
-            ILogger<UserSubscriptionService> logger,
-            IConfiguration configuration,
-            IExchangeUserClientProvider clientProvider,
-            IExchangeTrackerFactory trackerFactory)
-        {
-            _logger = logger;
-            _clientProvider = clientProvider;
-
-            _trackerFactory = trackerFactory;
-            _enabledExchanges = configuration.GetValue<string?>("EnabledExchanges")?.Split(";");
-        }
+        private readonly ConcurrentDictionary<int, UserUpdateSubscription> _subscriptions = new();
+        private readonly string[]? _enabledExchanges = configuration.GetValue<string?>("EnabledExchanges")?.Split(";");
 
         public async Task<SubscribeResult[]> SubscribeAsync(
             string connectionId,
@@ -55,7 +42,7 @@ namespace CryptoManager.Net.Subscriptions.User
             CancellationToken ct)
         {
             var semaphore = _userSemaphores.GetOrAdd(userId, x => new SemaphoreSlim(1, 1));
-            await semaphore.WaitAsync();
+            await semaphore.WaitAsync(ct);
             try
             {
                 _logger.LogInformation("Connecting user subscriptions for user {UserId}", userId);
@@ -71,8 +58,8 @@ namespace CryptoManager.Net.Subscriptions.User
                 var environments = auths.ToDictionary(x => x.Exchange, x => x.Environment);
                 var credentials = new ExchangeCredentials(auths.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.ApiKey, x.ApiSecret, x.ApiPass)));
 
-                var restClient = _clientProvider.GetRestClient(userId.ToString(), credentials, environments);
-                var socketClient = _clientProvider.GetSocketClient(userId.ToString(), credentials, environments);
+                var restClient = clientProvider.GetRestClient(userId.ToString(), credentials, environments);
+                var socketClient = clientProvider.GetSocketClient(userId.ToString(), credentials, environments);
 
                 var cts = new CancellationTokenSource();
                 _subscriptions.TryAdd(userId, new UserUpdateSubscription(
@@ -82,27 +69,27 @@ namespace CryptoManager.Net.Subscriptions.User
                     cts));
 
                 var exchanges = auths.Select(x => x.Exchange);
-                if (_enabledExchanges?.Any() == true)
-                    exchanges = exchanges.Where(x => _enabledExchanges.Contains(x)).ToArray();
+                if (_enabledExchanges?.Length > 0)
+                    exchanges = [.. exchanges.Where(x => _enabledExchanges.Contains(x))];
 
-                var trackers = _trackerFactory.CreateUserSpotDataTracker(userId.ToString(), credentials, new SpotUserDataTrackerConfig { }, environments, exchanges.ToArray());
-                foreach(var tracker in trackers)
+                var trackers = trackerFactory.CreateUserSpotDataTracker(userId.ToString(), credentials, new SpotUserDataTrackerConfig { }, environments!, [.. exchanges]);
+                foreach (var tracker in trackers)
                 {
-                    tracker.Balances.OnUpdate += (x) => HandleBalanceUpdate(userId, x);
-                    tracker.Orders.OnUpdate += (x) => HandleOrderUpdate(userId, x);
-                    tracker.Trades!.OnUpdate += (x) => HandleUserTradeUpdate(userId, x);
+                    tracker.Balances.OnUpdate += x => HandleBalanceUpdate(userId, x);
+                    tracker.Orders.OnUpdate += x => HandleOrderUpdate(userId, x);
+                    tracker.Trades!.OnUpdate += x => HandleUserTradeUpdate(userId, x);
                     tracker.OnConnectedChange += (type, connected) => ProcessConnectedChange(userId, tracker.Exchange, type, connected);
                 }
-                
+
                 var tasks = trackers.Select(x => (x.Exchange, x.StartAsync())).ToList();
                 await Task.WhenAll(tasks.Select(x => x.Item2));
 
                 var response = new List<SubscribeResult>();
-                foreach(var item in tasks)
+                foreach (var item in tasks)
                     response.Add(new SubscribeResult() { Error = item.Item2.Result.Error, Exchange = item.Exchange });
 
                 _logger.LogDebug("User subscription for user {UserId} connected", userId);
-                return response.ToArray();
+                return [.. response];
             }
             finally
             {
@@ -117,37 +104,39 @@ namespace CryptoManager.Net.Subscriptions.User
                 subscription.Invoke(evnt);
         }
 
-        private async Task HandleBalanceUpdate(int userId, UserDataUpdate<SharedBalance[]> update)
+        private Task HandleBalanceUpdate(int userId, UserDataUpdate<SharedBalance[]> update)
         {
             if (_subscriptions.TryGetValue(userId, out var subscription))
                 subscription.Invoke(update);
+            return Task.CompletedTask;
         }
 
-        private async Task HandleOrderUpdate(int userId, UserDataUpdate<SharedSpotOrder[]> update)
+        private Task HandleOrderUpdate(int userId, UserDataUpdate<SharedSpotOrder[]> update)
         {
             if (_subscriptions.TryGetValue(userId, out var subscription))
                 subscription.Invoke(update);
+            return Task.CompletedTask;
         }
 
-        private async Task HandleUserTradeUpdate(int userId, UserDataUpdate<SharedUserTrade[]> update)
+        private Task HandleUserTradeUpdate(int userId, UserDataUpdate<SharedUserTrade[]> update)
         {
             if (_subscriptions.TryGetValue(userId, out var subscription))
                 subscription.Invoke(update);
+            return Task.CompletedTask;
         }
 
         public async Task UnsubscribeAsync(int userId, string connectionId)
         {
-            if (!_userSemaphores.ContainsKey(userId))
+            if (!_userSemaphores.TryGetValue(userId, out var semaphore))
                 return;
 
-            var semaphore = _userSemaphores[userId];
             await semaphore.WaitAsync();
             try
             {
                 if (!_subscriptions.TryGetValue(userId, out var subscription))
                     return;
 
-                if (!subscription.ConnectionsIds.Any(x => x == connectionId))
+                if (subscription.ConnectionsIds.All(x => x != connectionId))
                     return;
 
                 subscription.Remove(connectionId);

@@ -54,7 +54,7 @@ namespace CryptoManager.Net.Controllers
                 nameof(ApiBalance.UsdValue) => balance => balance.UsdValue,
                 nameof(ApiBalance.Exchange) => balance => balance.Exchange,
                 nameof(ApiBalance.Asset) => balance => balance.Asset,
-                _ => throw new ArgumentException(),
+                _ => throw new ArgumentException("Invalid value", nameof(orderBy)),
             };
 
             dbQuery = orderDirection == OrderDirection.Ascending
@@ -62,15 +62,14 @@ namespace CryptoManager.Net.Controllers
                 : dbQuery.OrderByDescending(order);
 
             var total = await dbQuery.CountAsync();
-            var x = dbQuery.Skip((page - 1) * pageSize).Take(pageSize).ToQueryString();
             var pageData = await dbQuery.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-            return ApiResultPaged<IEnumerable<ApiBalance>>.Ok(page, pageSize, total, pageData.Select(y => new ApiBalance
+            return ApiResultPaged<IEnumerable<ApiBalance>>.Ok(page, pageSize, total, pageData.Select(x => new ApiBalance
             {
-                Exchange = y.Exchange,
-                Asset = y.Asset,
-                Available = y.Available,
-                Total = y.Total,
-                UsdValue = y.UsdValue
+                Exchange = x.Exchange,
+                Asset = x.Asset,
+                Available = x.Available,
+                Total = x.Total,
+                UsdValue = x.UsdValue
             }));
         }
 
@@ -94,7 +93,7 @@ namespace CryptoManager.Net.Controllers
                 nameof(ApiBalance.Total) => balance => balance.Total,
                 nameof(ApiBalance.UsdValue) => balance => balance.UsdValue,
                 nameof(ApiBalance.Asset) => balance => balance.Asset,
-                _ => throw new ArgumentException(),
+                _ => throw new ArgumentException("Invalid value", nameof(orderBy)),
             };
 
             dbQuery = orderDirection == OrderDirection.Ascending
@@ -102,14 +101,13 @@ namespace CryptoManager.Net.Controllers
                 : dbQuery.OrderByDescending(order);
 
             var total = await dbQuery.CountAsync();
-            var x = dbQuery.Skip((page - 1) * pageSize).Take(pageSize).ToQueryString();
             var pageData = await dbQuery.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-            return ApiResultPaged<IEnumerable<ApiBalance>>.Ok(page, pageSize, total, pageData.Select(y => new ApiBalance
+            return ApiResultPaged<IEnumerable<ApiBalance>>.Ok(page, pageSize, total, pageData.Select(x => new ApiBalance
             {
-                Id = y.Id,
-                Asset = y.Asset,
-                Total = y.Total,
-                UsdValue = y.UsdValue
+                Id = x.Id,
+                Asset = x.Asset,
+                Total = x.Total,
+                UsdValue = x.UsdValue
             }));
         }
 
@@ -135,7 +133,6 @@ namespace CryptoManager.Net.Controllers
             {
                 case "1w":
                     {
-                        // One week, return one point per day
                         var compareTime = DateTime.UtcNow.AddDays(-8);
                         data = await DbContext.UserValuations
                             .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
@@ -147,7 +144,6 @@ namespace CryptoManager.Net.Controllers
                     }
                 case "1m":
                     {
-                        // One month, return one point per 3 days
                         var compareTime = DateTime.UtcNow.AddDays(-31);
                         var allData = await DbContext.UserValuations
                             .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
@@ -157,14 +153,13 @@ namespace CryptoManager.Net.Controllers
 
                         var orderedData = allData.OrderBy(x => x.Timestamp).ToList();
 
-                        data = new List<UserValuation>();
+                        data = [];
                         for (var i = orderedData.Count - 1; i >= 0; i -= 3)
                             data.Add(orderedData[i]);
                         break;
                     }
                 default:
                     {
-                        // One year, return one point per month
                         var compareTime = DateTime.UtcNow.AddDays(-366);
                         var allData = await DbContext.UserValuations
                             .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
@@ -257,11 +252,11 @@ namespace CryptoManager.Net.Controllers
             if (!await CheckUserUpdateTopicAsync(UserUpdateType.Balances))
                 return ApiResult.Ok();
 
-            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && exchange == null || x.Exchange == exchange).ToListAsync();
-            if (!string.IsNullOrEmpty(exchange) && !apiKeys.Any())
+            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && (exchange == null || x.Exchange == exchange)).ToListAsync();
+            if (!string.IsNullOrEmpty(exchange) && apiKeys.Count == 0)
                 return ApiResult.Error(ApiErrors.NoApiKeyConfigured);
 
-            var environments = apiKeys.ToDictionary(x => x.Exchange, x => x.Environment);
+            var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
             var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 

@@ -44,7 +44,7 @@ namespace CryptoManager.Net.Controllers
             Expression<Func<UserTrade, object?>> order = orderBy switch
             {
                 nameof(UserTrade.CreateTime) => trade => trade.CreateTime,
-                _ => throw new ArgumentException(),
+                _ => throw new ArgumentException("Invalid value", nameof(orderBy)),
             };
 
             dbQuery = orderDirection == OrderDirection.Ascending
@@ -89,7 +89,6 @@ namespace CryptoManager.Net.Controllers
             {
                 var orderIdData = orderId.Split("-");
                 userTrades = await client.GetSpotOrderTradesAsync(symbolData[0], new GetOrderTradesRequest(new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2]), orderIdData[4]));
-
             }
             else
             {
@@ -119,6 +118,5 @@ namespace CryptoManager.Net.Controllers
             await DbContext.BulkInsertOrUpdateAsync(dbTrades, new BulkConfig { WithHoldlock = false });
             return ApiResult.Ok();
         }
-
     }
 }

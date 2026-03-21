@@ -53,7 +53,7 @@ namespace CryptoManager.Net.Controllers
             {
                 Id = user.Id,
                 Email = request.Email,
-                AuthenticatedExchanges = user.ApiKeys.Select(x => x.Exchange).ToArray(),
+                AuthenticatedExchanges = [.. user.ApiKeys.Select(x => x.Exchange)],
                 Jwt = jwt
             });
         }
@@ -93,7 +93,7 @@ namespace CryptoManager.Net.Controllers
             {
                 Id = user.Id,
                 Email = user.Email,
-                AuthenticatedExchanges = user.ApiKeys.Select(x => x.Exchange).ToArray(),
+                AuthenticatedExchanges = [.. user.ApiKeys.Select(x => x.Exchange)],
                 Jwt = jwt
             });
         }
@@ -132,7 +132,7 @@ namespace CryptoManager.Net.Controllers
             {
                 Id = user.Id,
                 Email = user.Email,
-                AuthenticatedExchanges = user.ApiKeys.Select(x => x.Exchange).ToArray()
+                AuthenticatedExchanges = [.. user.ApiKeys.Select(x => x.Exchange)]
             });
         }
 

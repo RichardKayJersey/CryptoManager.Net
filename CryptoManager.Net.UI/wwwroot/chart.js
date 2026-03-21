@@ -5,7 +5,7 @@ window.chart = {
         {
             "autosize": true,
             "symbol": symbol,
-            "interval": "H",
+            "interval": "1",
             "timezone": "Etc/UTC",
             "theme": "dark",
             "style": "1",

@@ -49,7 +49,7 @@ public class AssetsController(
             nameof(ApiAsset.Volume) => asset => asset.Volume,
             nameof(ApiAsset.VolumeUsd) => asset => asset.Volume * asset.Value,
             nameof(ApiAsset.ChangePercentage) => asset => asset.ChangePercentage,
-            _ => throw new ArgumentException(),
+            _ => throw new ArgumentException("Invalid value", nameof(orderBy)),
         };
 
         dbQuery = orderDirection == OrderDirection.Ascending

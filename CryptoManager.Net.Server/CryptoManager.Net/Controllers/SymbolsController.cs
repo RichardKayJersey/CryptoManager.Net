@@ -55,7 +55,7 @@ public class SymbolsController(ILogger<SymbolsController> logger, TrackerContext
             nameof(ApiSymbol.QuoteVolume) => symbol => symbol.QuoteVolume,
             nameof(ApiSymbol.UsdVolume) => symbol => symbol.UsdVolume,
             nameof(ApiSymbol.ChangePercentage) => symbol => symbol.ChangePercentage,
-            _ => throw new ArgumentException(),
+            _ => throw new ArgumentException("Invalid value", nameof(orderBy)),
         };
 
         dbQuery = orderDirection == OrderDirection.Ascending

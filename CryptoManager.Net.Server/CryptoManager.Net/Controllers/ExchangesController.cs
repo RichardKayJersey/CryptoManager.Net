@@ -76,15 +76,15 @@ public class ExchangesController(
         var projection = dbQuery.Select(x => new ExchangeProjection
         {
             Exchange = x.Key,
-            Symbols = x.Count(y => y.Enabled == true),
-            UsdVolume = x.Sum(y => y.UsdVolume ?? 0)
+            Symbols = x.Where(x => x.Enabled == true).Count(),
+            UsdVolume = x.Sum(x => x.UsdVolume ?? 0)
         });
 
         Expression<Func<ExchangeProjection, decimal?>> order = orderBy switch
         {
             nameof(ApiExchange.UsdVolume) => exchange => exchange.UsdVolume,
             nameof(ApiExchange.Symbols) => exchange => exchange.Symbols,
-            _ => throw new ArgumentException(),
+            _ => throw new ArgumentException("Invalid value", nameof(orderBy)),
         };
 
         projection = orderDirection == OrderDirection.Ascending
@@ -111,8 +111,8 @@ public class ExchangesController(
         var stats = await dbQuery.Select(x => new ExchangeProjection
         {
             Exchange = x.Key,
-            Symbols = x.Count(y => y.Enabled == true),
-            UsdVolume = x.Sum(y => y.UsdVolume ?? 0)
+            Symbols = x.Where(x => x.Enabled == true).Count(),
+            UsdVolume = x.Sum(x => x.UsdVolume ?? 0)
         }).SingleOrDefaultAsync();
 
         if (stats == null)
@@ -134,8 +134,8 @@ public class ExchangesController(
     [ServerCache(Duration = 60)]
     public async Task<ApiResult<ApiExchangeFees>> GetExchangeFeesAsync(string symbolId, string exchange)
     {
-        var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && exchange == null ? true : x.Exchange == exchange).ToListAsync();
-        if (!string.IsNullOrEmpty(exchange) && !apiKeys.Any())
+        var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && (exchange == null || x.Exchange == exchange)).ToListAsync();
+        if (!string.IsNullOrEmpty(exchange) && apiKeys.Count == 0)
             return ApiResult<ApiExchangeFees>.Error(ApiErrors.NoApiKeyConfigured);
 
         var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);

@@ -8,26 +8,26 @@ namespace CryptoManager.Net.Controllers
     [ApiController]
     public class ApiController : ControllerBase
     {
-        protected readonly TrackerContext _dbContext;
+        protected readonly TrackerContext DbContext;
 
         protected int UserId => (int)HttpContext.Items["userId"]!;
 
         protected ApiController(TrackerContext dbContext)
         {
-            _dbContext = dbContext;
+            DbContext = dbContext;
         }
 
         protected async Task<bool> CheckUserUpdateTopicAsync(UserUpdateType type, string? symbol = null)
         {
-            var lastUpdate = await _dbContext.UserUpdates.SingleOrDefaultAsync(x => x.UserId == UserId && x.Type == type);
+            var lastUpdate = await DbContext.UserUpdates.SingleOrDefaultAsync(x => x.UserId == UserId && x.Type == type);
             if (lastUpdate != null && DateTime.UtcNow - lastUpdate.LastUpdate < TimeSpan.FromSeconds(2))
                 return false;
 
             if (lastUpdate == null)
-                _dbContext.UserUpdates.Add(new UserUpdate { UserId = UserId, LastUpdate = DateTime.UtcNow, Type = type });
+                DbContext.UserUpdates.Add(new UserUpdate { UserId = UserId, LastUpdate = DateTime.UtcNow, Type = type });
             else
                 lastUpdate.LastUpdate = DateTime.UtcNow;
-            await _dbContext.SaveChangesAsync();
+            await DbContext.SaveChangesAsync();
             return true;
         }
     }

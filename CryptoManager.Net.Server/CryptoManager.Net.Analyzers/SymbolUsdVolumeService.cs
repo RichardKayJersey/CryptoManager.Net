@@ -11,11 +11,13 @@ namespace CryptoManager.Net.Analyzers
     {
         private readonly ILogger _logger;
         private readonly IDbContextFactory<TrackerContext> _contextFactory;
+        private readonly SemaphoreSlim _symbolsLock;
 
-        public SymbolUsdVolumeService(ILogger<SymbolUsdVolumeService> logger, IDbContextFactory<TrackerContext> contextFactory)
+        public SymbolUsdVolumeService(ILogger<SymbolUsdVolumeService> logger, IDbContextFactory<TrackerContext> contextFactory, TableWriteLock tableWriteLock)
         {
             _logger = logger;
             _contextFactory = contextFactory;
+            _symbolsLock = tableWriteLock.For("Symbols");
         }
 
         public async Task ExecuteAsync(CancellationToken ct)
@@ -48,7 +50,6 @@ namespace CryptoManager.Net.Analyzers
                     .ToList();
 
                 // Get all quote asset exchange prices we need
-                // Use EF.Constant to avoid the CTE/OPENJSON translation bug with in-memory Contains()
                 var quoteSymbolPrices = await context.ExchangeAssets
                     .Where(x => EF.Constant(quoteSymbols).Contains(x.Id))
                     .Select(x => new { x.Id, x.Value })
@@ -89,16 +90,24 @@ namespace CryptoManager.Net.Analyzers
                     });
                 }
 
-                await context.BulkInsertOrUpdateAsync(data, new BulkConfig
+                await _symbolsLock.WaitAsync(ct);
+                try
                 {
-                    PropertiesToInclude = new List<string>
+                    await context.BulkInsertOrUpdateAsync(data, new BulkConfig
                     {
-                        nameof(ExchangeSymbol.Id),
-                        nameof(ExchangeSymbol.UsdVolume),
-                        nameof(ExchangeSymbol.UpdateTime)
-                    },
-                    WithHoldlock = false
-                });
+                        PropertiesToInclude = new List<string>
+                        {
+                            nameof(ExchangeSymbol.Id),
+                            nameof(ExchangeSymbol.UsdVolume),
+                            nameof(ExchangeSymbol.UpdateTime)
+                        },
+                        WithHoldlock = false
+                    });
+                }
+                finally
+                {
+                    _symbolsLock.Release();
+                }
             }
             catch (Exception ex)
             {

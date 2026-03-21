@@ -7,19 +7,12 @@ using System.Text;
 
 namespace CryptoManager.Net.Auth
 {
-    public class JwtService
+    public class JwtService(IConfiguration configuration)
     {
-        private readonly IConfiguration _configuration;
-
-        public JwtService(IConfiguration configuration)
-        {
-            _configuration = configuration;
-        }
-
         public JwtSecurityToken ValidateToken(string jwt)
         {
             var tokenHandler = new JwtSecurityTokenHandler();
-            var key = Encoding.ASCII.GetBytes(_configuration["JwtSecret"]!);
+            var key = Encoding.ASCII.GetBytes(configuration["JwtSecret"]!);
             tokenHandler.ValidateToken(jwt, new TokenValidationParameters
             {
                 ValidateIssuerSigningKey = true,
@@ -35,14 +28,14 @@ namespace CryptoManager.Net.Auth
         public string GenerateJwtToken(User user)
         {
             var tokenHandler = new JwtSecurityTokenHandler();
-            var key = Encoding.ASCII.GetBytes(_configuration["JwtSecret"]!);
+            var key = Encoding.ASCII.GetBytes(configuration["JwtSecret"]!);
             var tokenDescriptor = new SecurityTokenDescriptor
             {
                 Subject = new ClaimsIdentity(new[] {
                     new Claim("id", user.Id.ToString()),
                     new Claim("email", user.Email)
                 }),
-                Expires = DateTime.UtcNow.AddMinutes(_configuration.GetValue<int>("AccessTokenLifeTime")),
+                Expires = DateTime.UtcNow.AddMinutes(configuration.GetValue<int>("AccessTokenLifeTime")),
                 SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
             };
 
@@ -55,7 +48,7 @@ namespace CryptoManager.Net.Auth
             {
                 UserId = userId,
                 Token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
-                ExpireTime = DateTime.UtcNow.AddMinutes(_configuration.GetValue<int>("RefreshTokenLifeTime")),
+                ExpireTime = DateTime.UtcNow.AddMinutes(configuration.GetValue<int>("RefreshTokenLifeTime")),
             };
             return token;
         }
@@ -63,7 +56,7 @@ namespace CryptoManager.Net.Auth
         public void RefreshRefreshToken(RefreshToken token)
         {
             token.Token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-            token.ExpireTime = DateTime.UtcNow.AddMinutes(_configuration.GetValue<int>("RefreshTokenLifeTime"));
+            token.ExpireTime = DateTime.UtcNow.AddMinutes(configuration.GetValue<int>("RefreshTokenLifeTime"));
         }
     }
 }

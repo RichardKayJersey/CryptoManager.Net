@@ -15,21 +15,15 @@ namespace CryptoManager.Net.Controllers
 {
     [ApiController]
     [Route("[controller]")]
-    public class ApiKeysController : ApiController
+    public class ApiKeysController(ILogger<ApiKeysController> logger, TrackerContext dbContext, IExchangeUserClientProvider clientProvider)
+        : ApiController(dbContext)
     {
-        private readonly ILogger _logger;
-        private readonly IExchangeUserClientProvider _clientProvider;
-
-        public ApiKeysController(ILogger<ApiKeysController> logger, TrackerContext dbContext, IExchangeUserClientProvider clientProvider) : base(dbContext)
-        {
-            _logger = logger;
-            _clientProvider = clientProvider;
-        }
+        private readonly ILogger _logger = logger;
 
         [HttpGet]
         public async Task<ApiResultPaged<IEnumerable<ApiApiKey>>> ListAsync(int page = 1, int pageSize = 10)
         {
-            var query = _dbContext.UserApiKeys.Where(x => x.UserId == UserId).OrderBy(x => x.Exchange);
+            var query = DbContext.UserApiKeys.Where(x => x.UserId == UserId).OrderBy(x => x.Exchange);
 
             var total = await query.CountAsync();
             var keys = await query.Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();
@@ -46,7 +40,7 @@ namespace CryptoManager.Net.Controllers
         [HttpGet("configured")]
         public async Task<ApiResult<string[]>> GetApiKeysConfiguredAsync()
         {
-            var query = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId).OrderBy(x => x.Exchange).ToListAsync();
+            var query = await DbContext.UserApiKeys.Where(x => x.UserId == UserId).OrderBy(x => x.Exchange).ToListAsync();
 
             return ApiResult<string[]>.Ok(query.Select(x => x.Exchange).ToArray());
         }
@@ -54,7 +48,7 @@ namespace CryptoManager.Net.Controllers
         [HttpPost]
         public async Task<ApiResult<int>> AddAsync(AddApiKeyRequest request)
         {
-            var existingKey = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && x.Exchange == request.Exchange).AsNoTracking().SingleOrDefaultAsync();
+            var existingKey = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && x.Exchange == request.Exchange).AsNoTracking().SingleOrDefaultAsync();
             if (existingKey != null)
             {
                 _logger.LogDebug("Key already exists for user {User} on exchange {Exchange}", UserId, request.Exchange);
@@ -73,17 +67,17 @@ namespace CryptoManager.Net.Controllers
                 Secret = secret,
                 Pass = request.Pass
             };
-            _dbContext.UserApiKeys.Add(newKey);
-            await _dbContext.SaveChangesAsync();
+            DbContext.UserApiKeys.Add(newKey);
+            await DbContext.SaveChangesAsync();
 
-            _clientProvider.ClearUserClients(UserId.ToString(), request.Exchange);
+            clientProvider.ClearUserClients(UserId.ToString(), request.Exchange);
             return ApiResult<int>.Ok(newKey.Id);
         }
 
         [HttpPost("validate/{id}")]
         public async Task<ApiResult<bool>> ValidateAsync(int id)
         {
-            var existingKey = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && x.Id == id).SingleOrDefaultAsync();
+            var existingKey = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && x.Id == id).SingleOrDefaultAsync();
             if (existingKey == null)
             {
                 _logger.LogDebug("Key {id} not found for user {User}", id, UserId);
@@ -105,14 +99,13 @@ namespace CryptoManager.Net.Controllers
                 return ApiResult<bool>.Error(new ApiError(ErrorType.InvalidOperation, null, "Balance client not available"));
 
             var result = await balanceClient.GetBalancesAsync(new GetBalancesRequest());
-            if (!result.Success)
-            {
-                existingKey.Invalid = true;
-                await _dbContext.SaveChangesAsync();
-                return ApiResult<bool>.Error(new ApiError(ErrorType.Unauthorized, null, "Invalid credentials"));
-            }
+            if (result.Success) 
+                return ApiResult<bool>.Ok(result.Success);
+            
+            existingKey.Invalid = true;
+            await DbContext.SaveChangesAsync();
+            return ApiResult<bool>.Error(new ApiError(ErrorType.Unauthorized, null, "Invalid credentials"));
 
-            return ApiResult<bool>.Ok(result.Success);
         }
 
         [HttpPost("validate")]
@@ -128,10 +121,7 @@ namespace CryptoManager.Net.Controllers
             }
             catch (ArgumentException aex)
             {
-                if (aex.ParamName == "apiPass")
-                    return ApiResult<bool>.Error(ApiErrors.PassphraseRequired);
-
-                return ApiResult<bool>.Error(new ApiError(ErrorType.Unauthorized, null, "Invalid credentials"));
+                return ApiResult<bool>.Error(aex.ParamName == "apiPass" ? ApiErrors.PassphraseRequired : new ApiError(ErrorType.Unauthorized, null, "Invalid credentials"));
             }
             catch (Exception)
             {
@@ -143,21 +133,18 @@ namespace CryptoManager.Net.Controllers
                 return ApiResult<bool>.Error(new ApiError(ErrorType.InvalidOperation, null, "Balance client not available"));
 
             var result = await balanceClient.GetBalancesAsync(new GetBalancesRequest());
-            if (!result.Success)
-                return ApiResult<bool>.Error(new ApiError(ErrorType.Unauthorized, null, "Invalid credentials"));
-
-            return ApiResult<bool>.Ok(result.Success);
+            return !result.Success ? ApiResult<bool>.Error(new ApiError(ErrorType.Unauthorized, null, "Invalid credentials")) : ApiResult<bool>.Ok(result.Success);
         }
 
         [HttpDelete("{id}")]
         public async Task<ApiResult> DeleteAsync(int id)
         {
-            var existingKey = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && x.Id == id).SingleOrDefaultAsync();
+            var existingKey = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && x.Id == id).SingleOrDefaultAsync();
             if (existingKey == null)
                 return ApiResult.Ok();
 
-            _dbContext.UserApiKeys.Remove(existingKey);
-            await _dbContext.SaveChangesAsync();
+            DbContext.UserApiKeys.Remove(existingKey);
+            await DbContext.SaveChangesAsync();
 
             return ApiResult.Ok();
         }

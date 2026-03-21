@@ -5,24 +5,23 @@
 namespace CryptoManager.Net.Database.Migrations
 {
     /// <inheritdoc />
-    public partial class Indexes2 : Migration
+    public partial class SymbolExchangeDeleteTimeIndex : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateIndex(
-                name: "IX_AssetStats_Exchange",
-                table: "AssetStats",
-                column: "Exchange")
-                .Annotation("SqlServer:Include", new[] { "Value", "Asset" });
+                name: "IX_Symbols_Exchange_DeleteTime",
+                table: "Symbols",
+                columns: new[] { "Exchange", "DeleteTime" });
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropIndex(
-                name: "IX_AssetStats_Exchange",
-                table: "AssetStats");
+                name: "IX_Symbols_Exchange_DeleteTime",
+                table: "Symbols");
         }
     }
 }

@@ -12,19 +12,14 @@ namespace CryptoManager.Net.Controllers;
 
 [Route("[controller]")]
 [AllowAnonymous]
-public class AssetsController : ApiController
+public class AssetsController(
+    ILogger<AssetsController> logger,
+    IConfiguration configuration,
+    TrackerContext dbContext)
+    : ApiController(dbContext)
 {
-    private readonly ILogger _logger;
-    private readonly string[]? _enabledExchanges;
-
-    public AssetsController(
-        ILogger<AssetsController> logger,
-        IConfiguration configuration,
-        TrackerContext dbContext) : base(dbContext)
-    {
-        _logger = logger;
-        _enabledExchanges = configuration.GetValue<string?>("EnabledExchanges")?.Split(";");
-    }
+    private readonly ILogger _logger = logger;
+    private readonly string[]? _enabledExchanges = configuration.GetValue<string?>("EnabledExchanges")?.Split(";");
 
     [HttpGet]
     [ResponseCache(Duration = 10, VaryByQueryKeys = ["*"])]
@@ -38,7 +33,7 @@ public class AssetsController : ApiController
         int page = 1,
         int pageSize = 20)
     {
-        IQueryable<Asset> dbQuery = _dbContext.Assets;
+        IQueryable<Asset> dbQuery = DbContext.Assets;
 
         if (assetType != null)
             dbQuery = dbQuery.Where(x => x.AssetType == assetType.Value);
@@ -58,8 +53,8 @@ public class AssetsController : ApiController
         };
 
         dbQuery = orderDirection == OrderDirection.Ascending
-            ? dbQuery.OrderBy(order)
-            : dbQuery.OrderByDescending(order);
+            ? dbQuery.OrderBy(x => x.Value == null).ThenBy(order)
+            : dbQuery.OrderBy(x => x.Value == null).ThenByDescending(order);
 
         if (minUsdVolume > 0)
             dbQuery = dbQuery.Where(x => x.Volume * x.Value > minUsdVolume);

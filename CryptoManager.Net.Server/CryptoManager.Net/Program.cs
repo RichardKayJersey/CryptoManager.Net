@@ -71,13 +71,14 @@ builder.Services.AddSingleton<ITrackerCache, TrackerCache>();
 builder.Services.AddHostedService<MigrationManager>();
 builder.Services.AddHostedService<BackgroundServiceManager>();
 builder.Services.AddAsSingletonAndHostedService<WebsocketManager>();
+builder.Services.AddSingleton<TableWriteLock>();
 
 builder.Services.AddDbContextFactory<TrackerContext>(efOptions =>
 {
-    efOptions.UseSqlServer(builder.Configuration.GetConnectionString("Tracker"), sqlServerOptions =>
+    efOptions.UseNpgsql(builder.Configuration.GetConnectionString("Tracker"), npgsqlOptions =>
     {
-        sqlServerOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SingleQuery);
-        sqlServerOptions.EnableRetryOnFailure();
+        npgsqlOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SingleQuery);
+        npgsqlOptions.EnableRetryOnFailure();
     });
 });
 

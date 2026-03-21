@@ -13,24 +13,27 @@ namespace CryptoManager.Net.Processor.Symbols
     {
         private CancellationToken _stoppingToken = default;
         private readonly ILogger _logger;
-        private string[] _usdStableAssets;
-        private string[] _fiatAssets;
-        private string[] _leveragedTokens;
+        private readonly string[] _usdStableAssets;
+        private readonly string[] _fiatAssets;
+        private readonly string[] _leveragedTokens;
         private readonly IProcessInput<Symbol> _processInput;
         private readonly IPublishOutput<PendingAssetCalculation> _assetCalcOutput;
         private readonly IDbContextFactory<TrackerContext> _dbContextFactory;
+        private readonly SemaphoreSlim _symbolsLock;
 
         public SymbolsProcessService(
             IConfiguration configuration,
             ILogger<SymbolsProcessService> logger,
             IProcessInput<Symbol> processInput,
             IPublishOutput<PendingAssetCalculation> assetCalcOutput,
-            IDbContextFactory<TrackerContext> dbContextFactory)
+            IDbContextFactory<TrackerContext> dbContextFactory,
+            TableWriteLock tableWriteLock)
         {
             _logger = logger;
             _processInput = processInput;
             _assetCalcOutput = assetCalcOutput;
             _dbContextFactory = dbContextFactory;
+            _symbolsLock = tableWriteLock.For("Symbols");
 
             _usdStableAssets = configuration.GetValue<string>("UsdStableAssets")!.Split(";");
             _fiatAssets = configuration.GetValue<string>("FiatAssets")!.Split(";");
@@ -54,7 +57,7 @@ namespace CryptoManager.Net.Processor.Symbols
 
         private async Task ProcessAsync(PublishItem<Symbol> update)
         {
-            var context = _dbContextFactory.CreateDbContext();
+            await using var context = _dbContextFactory.CreateDbContext();
 
             // Get the names of all symbols for the exchange currently in the DB so we know which ones are no longer returned
             var exchangeSymbols = await context.Symbols.Where(x => x.Exchange == update.Exchange && x.DeleteTime == null).Select(x => x.Id).ToHashSetAsync();
@@ -111,30 +114,38 @@ namespace CryptoManager.Net.Processor.Symbols
 
             try
             {
-                await context.BulkInsertOrUpdateAsync(symbols, new BulkConfig
+                await _symbolsLock.WaitAsync();
+                try
                 {
-                    PropertiesToInclude = [
-                        nameof(ExchangeSymbol.Id),
-                        nameof(ExchangeSymbol.Exchange),
-                        nameof(ExchangeSymbol.Name),
-                        nameof(ExchangeSymbol.BaseAsset),
-                        nameof(ExchangeSymbol.BaseAssetExchangeId),
-                        nameof(ExchangeSymbol.QuoteAsset),
-                        nameof(ExchangeSymbol.QuoteAssetExchangeId),
-                        nameof(ExchangeSymbol.MinNotionalValue),
-                        nameof(ExchangeSymbol.MinTradeQuantity),
-                        nameof(ExchangeSymbol.PriceDecimals),
-                        nameof(ExchangeSymbol.PriceSignificantFigures),
-                        nameof(ExchangeSymbol.QuantityDecimals),
-                        nameof(ExchangeSymbol.QuantityStep),
-                        nameof(ExchangeSymbol.BaseAssetType),
-                        nameof(ExchangeSymbol.QuoteAssetType),
-                        nameof(ExchangeSymbol.Enabled),
-                        nameof(ExchangeSymbol.UpdateTime),
-                        nameof(ExchangeSymbol.DeleteTime)
-                    ],
-                    WithHoldlock = false
-                });
+                    await context.BulkInsertOrUpdateAsync(symbols, new BulkConfig
+                    {
+                        PropertiesToInclude = [
+                            nameof(ExchangeSymbol.Id),
+                            nameof(ExchangeSymbol.Exchange),
+                            nameof(ExchangeSymbol.Name),
+                            nameof(ExchangeSymbol.BaseAsset),
+                            nameof(ExchangeSymbol.BaseAssetExchangeId),
+                            nameof(ExchangeSymbol.QuoteAsset),
+                            nameof(ExchangeSymbol.QuoteAssetExchangeId),
+                            nameof(ExchangeSymbol.MinNotionalValue),
+                            nameof(ExchangeSymbol.MinTradeQuantity),
+                            nameof(ExchangeSymbol.PriceDecimals),
+                            nameof(ExchangeSymbol.PriceSignificantFigures),
+                            nameof(ExchangeSymbol.QuantityDecimals),
+                            nameof(ExchangeSymbol.QuantityStep),
+                            nameof(ExchangeSymbol.BaseAssetType),
+                            nameof(ExchangeSymbol.QuoteAssetType),
+                            nameof(ExchangeSymbol.Enabled),
+                            nameof(ExchangeSymbol.UpdateTime),
+                            nameof(ExchangeSymbol.DeleteTime)
+                        ],
+                        WithHoldlock = false
+                    });
+                }
+                finally
+                {
+                    _symbolsLock.Release();
+                }
             }
             catch (Exception ex)
             {
@@ -145,23 +156,31 @@ namespace CryptoManager.Net.Processor.Symbols
             {
                 try
                 {
-                    await context.BulkInsertOrUpdateAsync(symbolsToRemove, new BulkConfig
+                    await _symbolsLock.WaitAsync();
+                    try
                     {
-                        PropertiesToInclude = [
-                            nameof(ExchangeSymbol.Id),
-                            nameof(ExchangeSymbol.Exchange),
-                            nameof(ExchangeSymbol.LastPrice),
-                            nameof(ExchangeSymbol.HighPrice),
-                            nameof(ExchangeSymbol.LowPrice),
-                            nameof(ExchangeSymbol.Volume),
-                            nameof(ExchangeSymbol.QuoteVolume),
-                            nameof(ExchangeSymbol.ChangePercentage),
-                            nameof(ExchangeSymbol.Enabled),
-                            nameof(ExchangeSymbol.UpdateTime),
-                            nameof(ExchangeSymbol.DeleteTime)
-                        ],
-                        WithHoldlock = false
-                    });
+                        await context.BulkInsertOrUpdateAsync(symbolsToRemove, new BulkConfig
+                        {
+                            PropertiesToInclude = [
+                                nameof(ExchangeSymbol.Id),
+                                nameof(ExchangeSymbol.Exchange),
+                                nameof(ExchangeSymbol.LastPrice),
+                                nameof(ExchangeSymbol.HighPrice),
+                                nameof(ExchangeSymbol.LowPrice),
+                                nameof(ExchangeSymbol.Volume),
+                                nameof(ExchangeSymbol.QuoteVolume),
+                                nameof(ExchangeSymbol.ChangePercentage),
+                                nameof(ExchangeSymbol.Enabled),
+                                nameof(ExchangeSymbol.UpdateTime),
+                                nameof(ExchangeSymbol.DeleteTime)
+                            ],
+                            WithHoldlock = false
+                        });
+                    }
+                    finally
+                    {
+                        _symbolsLock.Release();
+                    }
 
                     // When a symbol is removed the asset stats should be recalculated
                     await _assetCalcOutput.PublishAsync(new PublishItem<PendingAssetCalculation>

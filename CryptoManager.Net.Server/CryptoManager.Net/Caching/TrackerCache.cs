@@ -11,15 +11,10 @@ namespace CryptoManager.Net.Caching
 
     internal class TrackerCache : ITrackerCache
     {
-        private IMemoryCache _cache;
-
-        public TrackerCache()
+        private readonly IMemoryCache _cache = new MemoryCache(Options.Create(new MemoryCacheOptions
         {
-            _cache = new MemoryCache(Options.Create(new MemoryCacheOptions
-            {
-                SizeLimit = 1024
-            }));
-        }
+            SizeLimit = 1024
+        }));
 
 
         public T? TryGet<T>(string key) => _cache.Get<T>(key);

@@ -1,4 +1,4 @@
-﻿using CryptoManager.Net.Database.Projections;
+using CryptoManager.Net.Database.Projections;
 using Microsoft.EntityFrameworkCore;
 
 namespace CryptoManager.Net.Database
@@ -9,25 +9,25 @@ namespace CryptoManager.Net.Database
         {
             return context.Set<ExchangeUserValue>()
                     .FromSqlInterpolated($@"                    
-                        SELECT userExchangeStats.UserId, SUM(userExchangeStats.UsdValue) as UsdValue
+                        SELECT userExchangeStats.""UserId"", SUM(userExchangeStats.""UsdValue"") as ""UsdValue""
                         FROM (
-		                        SELECT 
-			                        ub.UserId,
-			                        COALESCE(
-				                        COALESCE(
-					                        COALESCE(
-						                        MAX(CASE WHEN ub.Exchange = a.Exchange THEN Total * a.Value END),
-						                        MAX(CASE WHEN f.Price is not NULL THEN Total / f.Price END)
-					                        ),
-                                            Total * MAX(CASE WHEN a.AssetType = 1 THEN a.Value END)
-				                        ),
-			                        0) AS UsdValue
-		                        FROM UserBalances ub                    
-		                        LEFT JOIN ExchangeAssets a ON ub.Asset = a.Asset
-		                        LEFT JOIN FiatPrices f ON ub.Asset = f.Id
-		                        GROUP BY ub.UserId, ub.Total
-	                        ) userExchangeStats
-	                        GROUP BY userExchangeStats.UserId
+                                SELECT 
+                                    ub.""UserId"",
+                                    COALESCE(
+                                        COALESCE(
+                                            COALESCE(
+                                                MAX(CASE WHEN ub.""Exchange"" = a.""Exchange"" THEN ub.""Total"" * a.""Value"" END),
+                                                MAX(CASE WHEN f.""Price"" is not NULL THEN ub.""Total"" / f.""Price"" END)
+                                            ),
+                                            ub.""Total"" * MAX(CASE WHEN a.""AssetType"" = 1 THEN a.""Value"" END)
+                                        ),
+                                    0) AS ""UsdValue""
+                                FROM ""UserBalances"" ub                    
+                                LEFT JOIN ""ExchangeAssets"" a ON ub.""Asset"" = a.""Asset""
+                                LEFT JOIN ""FiatPrices"" f ON ub.""Asset"" = f.""Id""
+                                GROUP BY ub.""UserId"", ub.""Total""
+                            ) userExchangeStats
+                            GROUP BY userExchangeStats.""UserId""
                     ");
         }
 
@@ -35,22 +35,22 @@ namespace CryptoManager.Net.Database
         {
             return context.Set<ExchangeUserValue>()
                     .FromSqlInterpolated($@"                    
-                        SELECT userExternalStats.UserId, SUM(userExternalStats.UsdValue) as UsdValue
+                        SELECT userExternalStats.""UserId"", SUM(userExternalStats.""UsdValue"") as ""UsdValue""
                         FROM (
-		                        SELECT 
-			                        ub.UserId,
-			                        COALESCE(
-				                        COALESCE(
-					                        AVG(a.Value) * Total,
-					                        MAX(CASE WHEN f.Price is not NULL THEN Total / f.Price END)
-				                        ),
-			                        0) AS UsdValue
-		                        FROM UserExternalBalances ub
-		                        LEFT JOIN ExchangeAssets a ON ub.Asset = a.Asset
-		                        LEFT JOIN FiatPrices f ON ub.Asset = f.Id
-		                        GROUP BY ub.UserId, ub.Total
-	                        ) userExternalStats
-	                        GROUP BY userExternalStats.UserId
+                                SELECT 
+                                    ub.""UserId"",
+                                    COALESCE(
+                                        COALESCE(
+                                            AVG(a.""Value"") * ub.""Total"",
+                                            MAX(CASE WHEN f.""Price"" is not NULL THEN ub.""Total"" / f.""Price"" END)
+                                        ),
+                                    0) AS ""UsdValue""
+                                FROM ""UserExternalBalances"" ub
+                                LEFT JOIN ""ExchangeAssets"" a ON ub.""Asset"" = a.""Asset""
+                                LEFT JOIN ""FiatPrices"" f ON ub.""Asset"" = f.""Id""
+                                GROUP BY ub.""UserId"", ub.""Total""
+                            ) userExternalStats
+                            GROUP BY userExternalStats.""UserId""
                     ");
         }
 
@@ -67,24 +67,24 @@ namespace CryptoManager.Net.Database
                 return context.Set<ExchangeBalanceValue>()
                     .FromSqlInterpolated($@"
                     SELECT 
-                        ub.Exchange,
-                        ub.Asset,
-                        ub.Available,
-                        ub.Total,
+                        ub.""Exchange"",
+                        ub.""Asset"",
+                        ub.""Available"",
+                        ub.""Total"",
                         COALESCE(
-	                        COALESCE(
+                            COALESCE(
                                 COALESCE(
-                                    MAX(CASE WHEN ub.Exchange = a.Exchange THEN Total * a.Value END),
-		                            MAX(CASE WHEN f.Price is not NULL THEN Total / f.Price END)
-		                        ),
-                                Total * MAX(CASE WHEN a.AssetType = 1 THEN a.Value END)
-	                        ),
-                        0) AS UsdValue
-                    FROM UserBalances ub                    
-                    LEFT JOIN ExchangeAssets a ON ub.Asset = a.Asset
-                    LEFT JOIN FiatPrices f ON ub.Asset = f.Id
-                    WHERE ub.UserId = {userId} AND ub.Total > 0
-                    GROUP BY ub.Exchange, ub.Asset, ub.Available, ub.Total
+                                    MAX(CASE WHEN ub.""Exchange"" = a.""Exchange"" THEN ub.""Total"" * a.""Value"" END),
+                                    MAX(CASE WHEN f.""Price"" is not NULL THEN ub.""Total"" / f.""Price"" END)
+                                ),
+                                ub.""Total"" * MAX(CASE WHEN a.""AssetType"" = 1 THEN a.""Value"" END)
+                            ),
+                        0) AS ""UsdValue""
+                    FROM ""UserBalances"" ub                    
+                    LEFT JOIN ""ExchangeAssets"" a ON ub.""Asset"" = a.""Asset""
+                    LEFT JOIN ""FiatPrices"" f ON ub.""Asset"" = f.""Id""
+                    WHERE ub.""UserId"" = {userId} AND ub.""Total"" > 0
+                    GROUP BY ub.""Exchange"", ub.""Asset"", ub.""Available"", ub.""Total""
                 ");
             }
             else
@@ -93,24 +93,24 @@ namespace CryptoManager.Net.Database
                 return context.Set<ExchangeBalanceValue>()
                     .FromSqlInterpolated($@"
                     SELECT 
-                        ub.Exchange,
-                        ub.Asset,
-                        ub.Available,
-                        ub.Total,
+                        ub.""Exchange"",
+                        ub.""Asset"",
+                        ub.""Available"",
+                        ub.""Total"",
                         COALESCE(
-	                        COALESCE(
+                            COALESCE(
                                 COALESCE(
-                                    MAX(CASE WHEN ub.Exchange = a.Exchange THEN Total * a.Value END),
-		                            MAX(CASE WHEN f.Price is not NULL THEN Total / f.Price END)
-		                        ),
-                                Total * MAX(CASE WHEN a.AssetType = 1 THEN a.Value END)
-	                        ),
-                        0) AS UsdValue
-                    FROM UserBalances ub                    
-                    LEFT JOIN ExchangeAssets a ON ub.Asset = a.Asset
-                    LEFT JOIN FiatPrices f ON ub.Asset = f.Id
-                    WHERE ub.UserId = {userId} AND ub.Exchange = {exchange} AND ub.Total > 0
-                    GROUP BY ub.Exchange, ub.Asset, ub.Available, ub.Total
+                                    MAX(CASE WHEN ub.""Exchange"" = a.""Exchange"" THEN ub.""Total"" * a.""Value"" END),
+                                    MAX(CASE WHEN f.""Price"" is not NULL THEN ub.""Total"" / f.""Price"" END)
+                                ),
+                                ub.""Total"" * MAX(CASE WHEN a.""AssetType"" = 1 THEN a.""Value"" END)
+                            ),
+                        0) AS ""UsdValue""
+                    FROM ""UserBalances"" ub                    
+                    LEFT JOIN ""ExchangeAssets"" a ON ub.""Asset"" = a.""Asset""
+                    LEFT JOIN ""FiatPrices"" f ON ub.""Asset"" = f.""Id""
+                    WHERE ub.""UserId"" = {userId} AND ub.""Exchange"" = {exchange} AND ub.""Total"" > 0
+                    GROUP BY ub.""Exchange"", ub.""Asset"", ub.""Available"", ub.""Total""
                 ");
             }
         }
@@ -126,20 +126,20 @@ namespace CryptoManager.Net.Database
             return context.Set<ExternalBalanceValue>()
                 .FromSqlInterpolated($@"
                 SELECT 
-                    ub.Id,
-                    ub.Asset,
-                    ub.Total,
+                    ub.""Id"",
+                    ub.""Asset"",
+                    ub.""Total"",
                     COALESCE(
-	                    COALESCE(
-                            AVG(a.Value) * Total,
-		                    MAX(CASE WHEN f.Price is not NULL THEN Total / f.Price END)
-	                    ),
-                    0) AS UsdValue
-                FROM UserExternalBalances ub
-                LEFT JOIN ExchangeAssets a ON ub.Asset = a.Asset
-                LEFT JOIN FiatPrices f ON ub.Asset = f.Id
-                WHERE ub.UserId = {userId}
-                GROUP BY ub.Id, ub.Asset, ub.Total
+                        COALESCE(
+                            AVG(a.""Value"") * ub.""Total"",
+                            MAX(CASE WHEN f.""Price"" is not NULL THEN ub.""Total"" / f.""Price"" END)
+                        ),
+                    0) AS ""UsdValue""
+                FROM ""UserExternalBalances"" ub
+                LEFT JOIN ""ExchangeAssets"" a ON ub.""Asset"" = a.""Asset""
+                LEFT JOIN ""FiatPrices"" f ON ub.""Asset"" = f.""Id""
+                WHERE ub.""UserId"" = {userId}
+                GROUP BY ub.""Id"", ub.""Asset"", ub.""Total""
             ");
         }
 
@@ -150,29 +150,29 @@ namespace CryptoManager.Net.Database
         {
             return context.Set<ExchangeBalanceValue>()
                 .FromSqlInterpolated($@"
-                SELECT Asset, SUM(Total) as Total, SUM(UsdValue) as UsdValue, Available = 0.1, Exchange = '-'
+                SELECT ""Asset"", SUM(""Total"") as ""Total"", SUM(""UsdValue"") as ""UsdValue"", 0.1 AS ""Available"", '-' AS ""Exchange""
                 FROM (
-	                SELECT 
-		                ub.Exchange,
-		                ub.Asset,
-		                ub.Available,
-		                ub.Total,
-		                COALESCE(
-			                COALESCE(
-				                COALESCE(
-					                MAX(CASE WHEN ub.Exchange = a.Exchange THEN a.Value * Total END),
-					                MAX(CASE WHEN f.Price is not NULL THEN Total / f.Price END)
-				                ),
-                                Total * MAX(CASE WHEN a.AssetType = 1 THEN a.Value END)
-			                ),
-		                0) AS UsdValue
-	                FROM UserBalances ub                    
-	                LEFT JOIN ExchangeAssets a ON ub.Asset = a.Asset
-	                LEFT JOIN FiatPrices f ON ub.Asset = f.Id
-	                WHERE ub.UserId = {userId} AND ub.Total > 0
-	                GROUP BY ub.Exchange, ub.Asset, ub.Available, ub.Total
-                ) UserBalances
-                GROUP BY Asset
+                    SELECT 
+                        ub.""Exchange"",
+                        ub.""Asset"",
+                        ub.""Available"",
+                        ub.""Total"",
+                        COALESCE(
+                            COALESCE(
+                                COALESCE(
+                                    MAX(CASE WHEN ub.""Exchange"" = a.""Exchange"" THEN a.""Value"" * ub.""Total"" END),
+                                    MAX(CASE WHEN f.""Price"" is not NULL THEN ub.""Total"" / f.""Price"" END)
+                                ),
+                                ub.""Total"" * MAX(CASE WHEN a.""AssetType"" = 1 THEN a.""Value"" END)
+                            ),
+                        0) AS ""UsdValue""
+                    FROM ""UserBalances"" ub                    
+                    LEFT JOIN ""ExchangeAssets"" a ON ub.""Asset"" = a.""Asset""
+                    LEFT JOIN ""FiatPrices"" f ON ub.""Asset"" = f.""Id""
+                    WHERE ub.""UserId"" = {userId} AND ub.""Total"" > 0
+                    GROUP BY ub.""Exchange"", ub.""Asset"", ub.""Available"", ub.""Total""
+                ) ""UserBalances""
+                GROUP BY ""Asset""
             ");
         }
     }

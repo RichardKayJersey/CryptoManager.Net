@@ -5,16 +5,10 @@ using Microsoft.AspNetCore.Mvc;
 namespace CryptoManager.Net.Controllers;
 
 [ApiController]
-public class WebsocketController : ControllerBase
+public class WebsocketController(ILogger<WebsocketController> logger, WebsocketManager manager)
+    : ControllerBase
 {
-    private readonly ILogger _logger;
-    private readonly WebsocketManager _websocketManager;
-
-    public WebsocketController(ILogger<WebsocketController> logger, WebsocketManager manager)
-    {
-        _logger = logger;
-        _websocketManager = manager;
-    }
+    private readonly ILogger _logger = logger;
 
     [Route("/ws")]
     [AllowAnonymous]
@@ -24,7 +18,7 @@ public class WebsocketController : ControllerBase
         {
             using var webSocket = await HttpContext.WebSockets.AcceptWebSocketAsync();
             var socketFinishedTcs = new TaskCompletionSource();
-            _websocketManager.AddConnection(webSocket, socketFinishedTcs);
+            manager.AddConnection(webSocket, socketFinishedTcs);
             await socketFinishedTcs.Task;
         }
         else

@@ -3,16 +3,9 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace CryptoManager.Net.Caching
 {
-    public class CachingMiddleware : IMiddleware
+    public class CachingMiddleware(ILogger<CachingMiddleware> logger, ITrackerCache cache) : IMiddleware
     {
-        private readonly ILogger _logger;
-        private readonly ITrackerCache _cache;
-
-        public CachingMiddleware(ILogger<CachingMiddleware> logger, ITrackerCache cache)
-        {
-            _logger = logger;
-            _cache = cache;
-        }
+        private readonly ILogger _logger = logger;
 
         public async Task InvokeAsync(HttpContext context, RequestDelegate next)
         {
@@ -37,7 +30,7 @@ namespace CryptoManager.Net.Caching
                 key = userId + key;
             }
 
-            var cached = _cache.TryGet<string>(key);
+            var cached = cache.TryGet<string>(key);
             if (cached != null)
             {
                 context.Response.ContentType = "application/json;";
@@ -52,7 +45,7 @@ namespace CryptoManager.Net.Caching
             tempResponseStream.Position = 0;
             using var reader = new StreamReader(tempResponseStream);
             var responseJson = await reader.ReadToEndAsync();
-            _cache.Set(key, responseJson, TimeSpan.FromSeconds(cacheAttr.Duration));
+            cache.Set(key, responseJson, TimeSpan.FromSeconds(cacheAttr.Duration));
             tempResponseStream.Position = 0;
             await tempResponseStream.CopyToAsync(originalResponseStream);
 

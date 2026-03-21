@@ -15,17 +15,20 @@ namespace CryptoManager.Net.Processor.Tickers
         private readonly IProcessInput<Ticker> _processInput;
         private readonly IPublishOutput<PendingAssetCalculation> _publishOutput;
         private readonly IDbContextFactory<TrackerContext> _dbContextFactory;
+        private readonly SemaphoreSlim _symbolsLock;
 
         public TickerProcessService(
             ILogger<TickerProcessService> logger,
             IProcessInput<Ticker> processInput,
             IPublishOutput<PendingAssetCalculation> publishOutput,
-            IDbContextFactory<TrackerContext> dbContextFactory)
+            IDbContextFactory<TrackerContext> dbContextFactory,
+            TableWriteLock tableWriteLock)
         {
             _logger = logger;
             _processInput = processInput;
             _publishOutput = publishOutput;
             _dbContextFactory = dbContextFactory;
+            _symbolsLock = tableWriteLock.For("Symbols");
         }
 
         public async Task ExecuteAsync(CancellationToken ct)
@@ -89,21 +92,29 @@ namespace CryptoManager.Net.Processor.Tickers
 
             try
             {
-                await context.BulkUpdateAsync(symbols, new BulkConfig
+                await _symbolsLock.WaitAsync();
+                try
                 {
-                    PropertiesToInclude = [
-                        nameof(ExchangeSymbol.Id),
-                        nameof(ExchangeSymbol.ChangePercentage),
-                        nameof(ExchangeSymbol.LastPrice),
-                        nameof(ExchangeSymbol.HighPrice),
-                        nameof(ExchangeSymbol.LowPrice),
-                        nameof(ExchangeSymbol.Volume),
-                        nameof(ExchangeSymbol.QuoteVolume),
-                        nameof(ExchangeSymbol.UpdateTime),
-                        nameof(ExchangeSymbol.TickerType)
-                    ],
-                    WithHoldlock = false
-                });
+                    await context.BulkUpdateAsync(symbols, new BulkConfig
+                    {
+                        PropertiesToInclude = [
+                            nameof(ExchangeSymbol.Id),
+                            nameof(ExchangeSymbol.ChangePercentage),
+                            nameof(ExchangeSymbol.LastPrice),
+                            nameof(ExchangeSymbol.HighPrice),
+                            nameof(ExchangeSymbol.LowPrice),
+                            nameof(ExchangeSymbol.Volume),
+                            nameof(ExchangeSymbol.QuoteVolume),
+                            nameof(ExchangeSymbol.UpdateTime),
+                            nameof(ExchangeSymbol.TickerType)
+                        ],
+                        WithHoldlock = false
+                    });
+                }
+                finally
+                {
+                    _symbolsLock.Release();
+                }
             }
             catch (Exception ex)
             {

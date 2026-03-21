@@ -15,16 +15,10 @@ namespace CryptoManager.Net.Controllers;
 [Route("[controller]")]
 [AllowAnonymous]
 [ResponseCache(Duration = 10, VaryByQueryKeys = ["*"])]
-public class SymbolsController : ApiController
+public class SymbolsController(ILogger<SymbolsController> logger, TrackerContext dbContext, IExchangeRestClient restClient)
+    : ApiController(dbContext)
 {
-    private readonly ILogger _logger;
-    private readonly IExchangeRestClient _restClient;
-
-    public SymbolsController(ILogger<SymbolsController> logger, TrackerContext dbContext, IExchangeRestClient restClient) : base(dbContext)
-    {
-        _logger = logger;
-        _restClient = restClient;
-    }
+    private readonly ILogger _logger = logger;
 
     [HttpGet]
     [ServerCache(Duration = 10)]
@@ -39,7 +33,7 @@ public class SymbolsController : ApiController
         int page = 1,
         int pageSize = 20)
     {
-        IQueryable<ExchangeSymbol> dbQuery = _dbContext.Symbols.Where(x => x.UsdVolume >= minUsdVolume);
+        IQueryable<ExchangeSymbol> dbQuery = DbContext.Symbols.Where(x => x.UsdVolume >= minUsdVolume);
         if (!string.IsNullOrEmpty(exchange))
             dbQuery = dbQuery.Where(x => x.Exchange == exchange);
 
@@ -91,14 +85,14 @@ public class SymbolsController : ApiController
     [ServerCache(Duration = 10)]
     public async Task<ApiResult<ApiSymbolDetails>> GetSymbolAsync(string id)
     {
-        var symbol = await _dbContext.Symbols.SingleOrDefaultAsync(x => x.Id == id);
+        var symbol = await DbContext.Symbols.SingleOrDefaultAsync(x => x.Id == id);
         if (symbol == null)
         {
             _logger.LogDebug("Symbol with id {Id} not found", id);
             return ApiResult<ApiSymbolDetails>.Error(ErrorType.UnknownSymbol, null, "Symbol not found");
         }
 
-        var client = _restClient.GetSpotOrderClient(symbol.Exchange);
+        var client = restClient.GetSpotOrderClient(symbol.Exchange);
         return ApiResult<ApiSymbolDetails>.Ok(new ApiSymbolDetails
         {
             Id = symbol.Id,
@@ -137,7 +131,7 @@ public class SymbolsController : ApiController
         string? baseAsset = null,
         string? quoteAsset = null)
     {
-        var symbolQuery = _dbContext.Symbols.Where(x => x.Exchange == exchange);
+        var symbolQuery = DbContext.Symbols.Where(x => x.Exchange == exchange);
         if (!string.IsNullOrEmpty(baseAsset))
             symbolQuery = symbolQuery.Where(x => x.BaseAsset == baseAsset);
         if (!string.IsNullOrEmpty(quoteAsset))

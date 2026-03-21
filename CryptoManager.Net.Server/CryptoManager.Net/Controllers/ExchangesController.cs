@@ -20,22 +20,15 @@ namespace CryptoManager.Net.Controllers;
 [ApiController]
 [Route("[controller]")]
 [ResponseCache(Duration = 10, VaryByQueryKeys = ["*"])]
-public class ExchangesController : ApiController
+public class ExchangesController(
+    ILogger<ExchangesController> logger,
+    IConfiguration configuration,
+    IExchangeUserClientProvider clientProvider,
+    TrackerContext dbContext)
+    : ApiController(dbContext)
 {
-    private readonly ILogger _logger;
-    private readonly IExchangeUserClientProvider _clientProvider;
-    private readonly string[]? _enabledExchanges;
-
-    public ExchangesController(
-        ILogger<ExchangesController> logger,
-        IConfiguration configuration,
-        IExchangeUserClientProvider clientProvider,
-        TrackerContext dbContext) : base(dbContext)
-    {
-        _logger = logger;
-        _clientProvider = clientProvider;
-        _enabledExchanges = configuration.GetValue<string?>("EnabledExchanges")?.Split(";");
-    }
+    private readonly ILogger _logger = logger;
+    private readonly string[]? _enabledExchanges = configuration.GetValue<string?>("EnabledExchanges")?.Split(";");
 
     [HttpGet("names")]
     [ResponseCache(Duration = 600)]
@@ -67,7 +60,7 @@ public class ExchangesController : ApiController
         int page = 1,
         int pageSize = 20)
     {
-        IQueryable<IGrouping<string, ExchangeSymbol>> dbQuery = _dbContext.Symbols.GroupBy(x => x.Exchange);
+        IQueryable<IGrouping<string, ExchangeSymbol>> dbQuery = DbContext.Symbols.GroupBy(x => x.Exchange);
         if (_enabledExchanges != null)
             dbQuery = dbQuery.Where(x => _enabledExchanges.Contains(x.Key));
 
@@ -111,7 +104,7 @@ public class ExchangesController : ApiController
     [AllowAnonymous]
     public async Task<ApiResult<ApiExchangeDetails>> GetExchangeDetailsAsync(string exchange)
     {
-        IQueryable<IGrouping<string, ExchangeSymbol>> dbQuery = _dbContext.Symbols.Where(x => x.Exchange == exchange).GroupBy(x => x.Exchange);
+        IQueryable<IGrouping<string, ExchangeSymbol>> dbQuery = DbContext.Symbols.Where(x => x.Exchange == exchange).GroupBy(x => x.Exchange);
         var stats = await dbQuery.Select(x => new ExchangeProjection
         {
             Exchange = x.Key,
@@ -138,13 +131,13 @@ public class ExchangesController : ApiController
     [ServerCache(Duration = 60)]
     public async Task<ApiResult<ApiExchangeFees>> GetExchangeFeesAsync(string symbolId, string exchange)
     {
-        var apiKeys = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && exchange == null ? true : x.Exchange == exchange).ToListAsync();
+        var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && exchange == null ? true : x.Exchange == exchange).ToListAsync();
         if (!string.IsNullOrEmpty(exchange) && !apiKeys.Any())
             return ApiResult<ApiExchangeFees>.Error(ApiErrors.NoApiKeyConfigured);
 
         var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
         var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
-        var client = _clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
+        var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 
         var feeClient = client.GetFeeClient(TradingMode.Spot, exchange);
         if (feeClient == null)

@@ -69,7 +69,7 @@ namespace CryptoManager.Net.Analyzers
         private TimeSpan GetWait()
         {
             var time = DateTime.UtcNow;
-            var offset = new DateTime(time.Year, time.Month, time.Day, time.Hour, 0, 0).AddHours(1);
+            var offset = new DateTime(time.Year, time.Month, time.Day, time.Hour, 0, 0, DateTimeKind.Utc).AddHours(1);
             return offset - time;
         }
     }

@@ -15,17 +15,10 @@ using System.Linq.Expressions;
 namespace CryptoManager.Net.Controllers
 {
     [Route("[controller]")]
-    public class TradesController : ApiController
+    public class TradesController(ILogger<TradesController> logger, IExchangeUserClientProvider clientProvider, TrackerContext dbContext)
+        : ApiController(dbContext)
     {
-        private readonly ILogger _logger;
-        private readonly IExchangeUserClientProvider _clientProvider;
-
-        public TradesController(ILogger<TradesController> logger, IExchangeUserClientProvider clientProvider, TrackerContext dbContext)
-            : base(dbContext)
-        {
-            _logger = logger;
-            _clientProvider = clientProvider;
-        }
+        private readonly ILogger _logger = logger;
 
         [HttpGet]
         [ResponseCache(Duration = 3, Location = ResponseCacheLocation.Client, VaryByQueryKeys = ["*"])]
@@ -38,7 +31,7 @@ namespace CryptoManager.Net.Controllers
             int page = 1,
             int pageSize = 20)
         {
-            var dbQuery = _dbContext.UserTrades.Where(x => x.UserId == UserId);
+            var dbQuery = DbContext.UserTrades.Where(x => x.UserId == UserId);
             if (!string.IsNullOrEmpty(symbolId))
                 dbQuery = dbQuery.Where(x => x.SymbolId == symbolId);
 
@@ -83,13 +76,13 @@ namespace CryptoManager.Net.Controllers
                 return ApiResult.Ok();
 
             var symbolData = symbolId.Split("-");
-            var apiKey = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && x.Exchange == symbolData[0]).SingleOrDefaultAsync();
+            var apiKey = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && x.Exchange == symbolData[0]).SingleOrDefaultAsync();
             if (apiKey == null)
                 return ApiResult.Error(ApiErrors.NoApiKeyConfigured);
 
             var environments = new Dictionary<string, string?>() { { apiKey.Exchange, apiKey.Environment } };
             var credentials = new Dictionary<string, ApiCredentials>() { { apiKey.Exchange, new ApiCredentials(apiKey.Key, apiKey.Secret, apiKey.Pass) } };
-            var client = _clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 
             ExchangeWebResult<SharedUserTrade[]> userTrades;
             if (!string.IsNullOrEmpty(orderId))
@@ -123,7 +116,7 @@ namespace CryptoManager.Net.Controllers
                 Side = x.Side
             });
 
-            await _dbContext.BulkInsertOrUpdateAsync(dbTrades, new BulkConfig { WithHoldlock = false });
+            await DbContext.BulkInsertOrUpdateAsync(dbTrades, new BulkConfig { WithHoldlock = false });
             return ApiResult.Ok();
         }
 

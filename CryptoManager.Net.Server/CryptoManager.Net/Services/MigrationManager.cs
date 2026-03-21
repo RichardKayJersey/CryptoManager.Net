@@ -21,13 +21,23 @@ namespace CryptoManager.Net.Services
 
         public async Task StartAsync(CancellationToken cancellationToken)
         {
+            await using var context = _contextFactory.CreateDbContext();
+
+            // Ensure the database exists, create it if it doesn't
+            if (!await context.Database.CanConnectAsync(cancellationToken))
+            {
+                _logger.LogInformation("Database does not exist, creating and applying all migrations");
+                await context.Database.MigrateAsync(cancellationToken);
+                _logger.LogInformation("Database created and migrations applied");
+                return;
+            }
+
             _logger.LogInformation("Checking for migrations");
 
-            var context = _contextFactory.CreateDbContext();
             IEnumerable<string>? pending = null;
             try
             {
-                pending = await context.Database.GetPendingMigrationsAsync();
+                pending = await context.Database.GetPendingMigrationsAsync(cancellationToken);
             }
             catch (Exception ex)
             {
@@ -41,12 +51,10 @@ namespace CryptoManager.Net.Services
                 foreach (var migration in pending)
                     _logger.LogInformation(migration);
 
-
                 if (_applyMigrations)
                 {
                     _logger.LogInformation("Applying pending migrations");
-                    await context.Database.MigrateAsync();
-
+                    await context.Database.MigrateAsync(cancellationToken);
                     _logger.LogInformation("Pending migrations applied");
                 }
             }

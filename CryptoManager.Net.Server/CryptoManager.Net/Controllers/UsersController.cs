@@ -13,26 +13,16 @@ namespace CryptoManager.Net.Controllers
 {
     [ApiController]
     [Route("[controller]")]
-    public class UsersController : ApiController
+    public class UsersController(ILogger<UsersController> logger, IConfiguration configuration, JwtService jwtService, AuthService authService, TrackerContext dbContext)
+        : ApiController(dbContext)
     {
-        private readonly ILogger _logger;
-        private readonly IConfiguration _configuration;
-        private readonly JwtService _jwtService;
-        private readonly AuthService _authService;
-
-        public UsersController(ILogger<UsersController> logger, IConfiguration configuration, JwtService jwtService, AuthService authService, TrackerContext dbContext) : base(dbContext)
-        {
-            _logger = logger;
-            _authService = authService;
-            _jwtService = jwtService;
-            _configuration = configuration;
-        }
+        private readonly ILogger _logger = logger;
 
         [HttpPost("login")]
         [AllowAnonymous]
         public async Task<ApiResult<ApiUser>> LoginAsync(LoginRequest request)
         {
-            var user = await _dbContext.Users.Include(x => x.ApiKeys).SingleOrDefaultAsync(x => x.Email == request.Email);
+            var user = await DbContext.Users.Include(x => x.ApiKeys).SingleOrDefaultAsync(x => x.Email == request.Email);
             if (user == null)
             {
                 _logger.LogDebug("Login failed for {Email}, no user found", request.Email);
@@ -48,8 +38,8 @@ namespace CryptoManager.Net.Controllers
             }
 
             _logger.LogDebug("Successful login for {Email}", request.Email);
-            var jwt = _jwtService.GenerateJwtToken(user);
-            var refreshToken = await _authService.CreateRefreshTokenAsync(user.Id);
+            var jwt = jwtService.GenerateJwtToken(user);
+            var refreshToken = await authService.CreateRefreshTokenAsync(user.Id);
 
             Response.Cookies.Append("refreshToken", refreshToken.Token, new CookieOptions
             {
@@ -79,16 +69,16 @@ namespace CryptoManager.Net.Controllers
                 return ApiResult<ApiUser>.Error(ApiErrors.RefreshFailed);
             }
 
-            var dbToken = await _dbContext.RefreshTokens.SingleOrDefaultAsync(x => x.Token == refreshToken);
+            var dbToken = await DbContext.RefreshTokens.SingleOrDefaultAsync(x => x.Token == refreshToken);
             if (dbToken == null || dbToken.ExpireTime < DateTime.UtcNow)
             {
                 _logger.LogDebug("Refresh token not found in database");
                 return ApiResult<ApiUser>.Error(ApiErrors.RefreshFailed);
             }
 
-            var user = await _dbContext.Users.Include(x => x.ApiKeys).SingleAsync(x => x.Id == dbToken.UserId);
-            var jwt = _jwtService.GenerateJwtToken(user);
-            var newRefreshToken = await _authService.RefreshRefreshTokenAsync(dbToken.Id);
+            var user = await DbContext.Users.Include(x => x.ApiKeys).SingleAsync(x => x.Id == dbToken.UserId);
+            var jwt = jwtService.GenerateJwtToken(user);
+            var newRefreshToken = await authService.RefreshRefreshTokenAsync(dbToken.Id);
 
             Response.Cookies.Append("refreshToken", newRefreshToken.Token, new CookieOptions
             {
@@ -118,15 +108,15 @@ namespace CryptoManager.Net.Controllers
                 return ApiResult.Ok();
             }
 
-            var dbToken = await _dbContext.RefreshTokens.SingleOrDefaultAsync(x => x.Token == refreshToken);
+            var dbToken = await DbContext.RefreshTokens.SingleOrDefaultAsync(x => x.Token == refreshToken);
             if (dbToken == null || dbToken.ExpireTime < DateTime.UtcNow)
             {
                 _logger.LogDebug("Refresh token not found in database");
                 return ApiResult<ApiUser>.Error(ApiErrors.RefreshFailed);
             }
 
-            _dbContext.RefreshTokens.Remove(dbToken);
-            await _dbContext.SaveChangesAsync();
+            DbContext.RefreshTokens.Remove(dbToken);
+            await DbContext.SaveChangesAsync();
 
             _logger.LogDebug("Successful logout for {Id}", dbToken.UserId);
             return ApiResult.Ok();
@@ -136,7 +126,7 @@ namespace CryptoManager.Net.Controllers
         [ResponseCache(NoStore = true)]
         public async Task<ApiResult<ApiUser>> GetUserAsync()
         {
-            var user = await _dbContext.Users.Include(x => x.ApiKeys).SingleAsync(x => x.Id == UserId);
+            var user = await DbContext.Users.Include(x => x.ApiKeys).SingleAsync(x => x.Id == UserId);
 
             return ApiResult<ApiUser>.Ok(new ApiUser
             {
@@ -150,7 +140,7 @@ namespace CryptoManager.Net.Controllers
         [AllowAnonymous]
         public async Task<ApiResult<ApiUser>> RegisterAsync(RegisterRequest request)
         {
-            if (!_configuration.GetValue<bool>("RegistrationEnabled"))
+            if (!configuration.GetValue<bool>("RegistrationEnabled"))
                 return ApiResult<ApiUser>.Error(ApiErrors.RegistrationDisabled);
 
             if (request.Email.Length < 6)
@@ -159,7 +149,7 @@ namespace CryptoManager.Net.Controllers
             if (request.Password.Length < 8)
                 return ApiResult<ApiUser>.Error(ErrorType.Unknown, null, "Password too short");
 
-            var user = await _dbContext.Users.SingleOrDefaultAsync(x => x.Email == request.Email);
+            var user = await DbContext.Users.SingleOrDefaultAsync(x => x.Email == request.Email);
             if (user != null)
             {
                 _logger.LogDebug("Register failed for {Email}, user already exists", request.Email);
@@ -176,12 +166,12 @@ namespace CryptoManager.Net.Controllers
             };
             var hasher = new PasswordHasher<User>();
             user.Password = hasher.HashPassword(user, request.Password);
-            _dbContext.Users.Add(user);
-            await _dbContext.SaveChangesAsync();
+            DbContext.Users.Add(user);
+            await DbContext.SaveChangesAsync();
 
             _logger.LogInformation("Successful user registration for {Email}", request.Email);
-            var jwt = _jwtService.GenerateJwtToken(user);
-            var refreshToken = await _authService.CreateRefreshTokenAsync(user.Id);
+            var jwt = jwtService.GenerateJwtToken(user);
+            var refreshToken = await authService.CreateRefreshTokenAsync(user.Id);
 
             Response.Cookies.Append("refreshToken", refreshToken.Token, new CookieOptions
             {

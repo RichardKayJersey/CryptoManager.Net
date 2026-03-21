@@ -1,4 +1,5 @@
-﻿using CryptoManager.Net.Database.Models;
+﻿using CryptoExchange.Net.SharedApis;
+using CryptoManager.Net.Database.Models;
 using CryptoManager.Net.Database.Projections;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,7 +40,22 @@ namespace CryptoManager.Net.Database
 
             modelBuilder.Entity<ExchangeSymbol>().HasIndex(x => x.UpdateTime).IncludeProperties(x => new { x.Exchange, x.BaseAsset });
             modelBuilder.Entity<ExchangeAsset>().HasIndex(x => x.Exchange).IncludeProperties(x => new { x.Value, x.Asset });
+            modelBuilder.Entity<ExchangeSymbol>().HasIndex(x => new { x.Exchange, x.DeleteTime });
             modelBuilder.Entity<ExchangeAsset>().HasIndex(x => x.AssetType).IncludeProperties(x => new { x.Value, x.Volume, x.ChangePercentage, x.Asset });
+
+            // Postgres requires default values for non-nullable columns that may be excluded
+            // from BulkInsertOrUpdateAsync PropertiesToInclude lists (SymbolsProcessService, SymbolUsdVolumeService).
+            // On INSERT with excluded columns, Postgres uses the column default instead of null.
+            var symbol = modelBuilder.Entity<ExchangeSymbol>();
+            symbol.Property(x => x.Exchange).HasDefaultValue("");
+            symbol.Property(x => x.Name).HasDefaultValue("");
+            symbol.Property(x => x.BaseAsset).HasDefaultValue("");
+            symbol.Property(x => x.QuoteAsset).HasDefaultValue("");
+            symbol.Property(x => x.BaseAssetExchangeId).HasDefaultValue("");
+            symbol.Property(x => x.QuoteAssetExchangeId).HasDefaultValue("");
+            symbol.Property(x => x.BaseAssetType).HasDefaultValue(AssetType.Crypto).HasSentinel(AssetType.Crypto);
+            symbol.Property(x => x.QuoteAssetType).HasDefaultValue(AssetType.Crypto).HasSentinel(AssetType.Crypto);
+            symbol.Property(x => x.TickerType).HasDefaultValue(SharedTickerType.Day24H);
         }
     }
 }

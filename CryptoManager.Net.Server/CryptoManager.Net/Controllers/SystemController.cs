@@ -11,22 +11,14 @@ namespace CryptoManager.Net.Controllers;
 
 [Route("[controller]")]
 [ResponseCache(Duration = 10, VaryByQueryKeys = ["*"])]
-public class SystemController : ApiController
+public class SystemController(
+    ILogger<SystemController> logger,
+    TrackerContext context,
+    IExchangeSocketClient socketClient,
+    WebsocketManager websocketManager)
+    : ApiController(context)
 {
-    private readonly ILogger _logger;
-    private readonly IExchangeSocketClient _socketClient;
-    private readonly WebsocketManager _websocketManager;
-
-    public SystemController(
-        ILogger<SystemController> logger,
-        TrackerContext context,
-        IExchangeSocketClient socketClient,
-        WebsocketManager websocketManager) : base(context)
-    {
-        _logger = logger;
-        _socketClient = socketClient;
-        _websocketManager = websocketManager;
-    }
+    private readonly ILogger _logger = logger;
 
     [HttpGet()]
     [AllowAnonymous]
@@ -35,20 +27,20 @@ public class SystemController : ApiController
     {
         return ApiResult<ApiSystemStatus>.Ok(new ApiSystemStatus
         {
-            IncomingKbps = _socketClient.IncomingKbps,
+            IncomingKbps = socketClient.IncomingKbps,
 
-            Exchanges = await _dbContext.Symbols.Select(x => x.Exchange).Distinct().CountAsync(),
-            Symbols = await _dbContext.Symbols.CountAsync(),
-            Assets = await _dbContext.Symbols.Select(x => x.BaseAsset).Distinct().CountAsync(),
+            Exchanges = await DbContext.Symbols.Select(x => x.Exchange).Distinct().CountAsync(),
+            Symbols = await DbContext.Symbols.CountAsync(),
+            Assets = await DbContext.Symbols.Select(x => x.BaseAsset).Distinct().CountAsync(),
 
-            WebsocketConnections = _websocketManager.ConnectionCount,
-            UserSubscriptions = _websocketManager.UserConnectionCount,
-            TickerConnections = _websocketManager.TickerConnectionCount,
-            TickerSubscriptions = _websocketManager.TickerSubscriptionCount,
-            TradeConnections = _websocketManager.TradeConnectionCount,
-            TradeSubscriptions = _websocketManager.TradeSubscriptionCount,
-            OrderBookConnections = _websocketManager.OrderBookConnectionCount,
-            OrderBookSubscriptions = _websocketManager.OrderBookSubscriptionCount,
+            WebsocketConnections = websocketManager.ConnectionCount,
+            UserSubscriptions = websocketManager.UserConnectionCount,
+            TickerConnections = websocketManager.TickerConnectionCount,
+            TickerSubscriptions = websocketManager.TickerSubscriptionCount,
+            TradeConnections = websocketManager.TradeConnectionCount,
+            TradeSubscriptions = websocketManager.TradeSubscriptionCount,
+            OrderBookConnections = websocketManager.OrderBookConnectionCount,
+            OrderBookSubscriptions = websocketManager.OrderBookSubscriptionCount,
         });
     }
 }

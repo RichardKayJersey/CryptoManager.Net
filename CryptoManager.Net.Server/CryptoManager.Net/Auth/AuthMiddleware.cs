@@ -4,16 +4,9 @@ using System.IdentityModel.Tokens.Jwt;
 
 namespace CryptoManager.Net.Auth
 {
-    public class AuthMiddleware : IMiddleware
+    public class AuthMiddleware(ILogger<AuthMiddleware> logger, JwtService jwtService) : IMiddleware
     {
-        private readonly ILogger _logger;
-        private readonly JwtService _jwtService;
-
-        public AuthMiddleware(ILogger<AuthMiddleware> logger, JwtService jwtService)
-        {
-            _logger = logger;
-            _jwtService = jwtService;
-        }
+        private readonly ILogger _logger = logger;
 
         public async Task InvokeAsync(HttpContext context, RequestDelegate next)
         {
@@ -52,7 +45,7 @@ namespace CryptoManager.Net.Auth
             JwtSecurityToken token;
             try
             {
-                token = _jwtService.ValidateToken(jwt);
+                token = jwtService.ValidateToken(jwt);
             }
             catch (Exception ex)
             {

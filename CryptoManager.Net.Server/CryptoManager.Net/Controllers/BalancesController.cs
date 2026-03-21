@@ -19,19 +19,13 @@ namespace CryptoManager.Net.Controllers
     [Route("[controller]")]
     [ResponseCache(Duration = 5, Location = ResponseCacheLocation.Client, VaryByQueryKeys = ["*"])]
     [ServerCache(Duration = 5)]
-    public class BalancesController : ApiController
+    public class BalancesController(
+        ILogger<BalancesController> logger,
+        IExchangeUserClientProvider clientProvider,
+        TrackerContext dbContext)
+        : ApiController(dbContext)
     {
-        private readonly ILogger _logger;
-        private readonly IExchangeUserClientProvider _clientProvider;
-
-        public BalancesController(
-            ILogger<BalancesController> logger,
-            IExchangeUserClientProvider clientProvider,
-            TrackerContext dbContext) : base(dbContext)
-        {
-            _logger = logger;
-            _clientProvider = clientProvider;
-        }
+        private readonly ILogger _logger = logger;
 
         [HttpGet("exchange")]
         public async Task<ApiResultPaged<IEnumerable<ApiBalance>>> ListExchangeAsync(
@@ -43,7 +37,7 @@ namespace CryptoManager.Net.Controllers
             int page = 1,
             int pageSize = 20)
         {
-            var dbQuery = _dbContext.UserExchangeBalances(UserId, exchange);
+            var dbQuery = DbContext.UserExchangeBalances(UserId, exchange);
             if (!string.IsNullOrEmpty(query))
                 dbQuery = dbQuery.Where(x => x.Asset.Contains(query));
 
@@ -88,7 +82,7 @@ namespace CryptoManager.Net.Controllers
             int page = 1,
             int pageSize = 20)
         {
-            var dbQuery = _dbContext.UserExternalBalances(UserId);
+            var dbQuery = DbContext.UserExternalBalances(UserId);
             if (!string.IsNullOrEmpty(query))
                 dbQuery = dbQuery.Where(x => x.Asset.Contains(query));
 
@@ -122,8 +116,8 @@ namespace CryptoManager.Net.Controllers
         [HttpGet("valuation")]
         public async Task<ApiResult<ApiBalanceValuation>> GetValueAsync(string? exchange = null)
         {
-            var exchangeValue = await _dbContext.UserExchangeBalances(UserId, exchange).SumAsync(x => x.UsdValue);
-            var externalValue = await _dbContext.UserExternalBalances(UserId).SumAsync(x => x.UsdValue);
+            var exchangeValue = await DbContext.UserExchangeBalances(UserId, exchange).SumAsync(x => x.UsdValue);
+            var externalValue = await DbContext.UserExternalBalances(UserId).SumAsync(x => x.UsdValue);
 
             return ApiResult<ApiBalanceValuation>.Ok(new ApiBalanceValuation
             {
@@ -137,67 +131,74 @@ namespace CryptoManager.Net.Controllers
         public async Task<ApiResult<IEnumerable<ApiUserHistoryItem>>> GetHistoryAsync(string period)
         {
             List<UserValuation> data;
-            if (period == "1w")
+            switch (period)
             {
-                // One week, return one point per day
-                var compareTime = DateTime.UtcNow.AddDays(-8);
-                data = await _dbContext.UserValuations
-                    .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
-                    .OrderBy(x => x.Timestamp)
-                    .GroupBy(x => x.Timestamp.Day)
-                    .Select(x => x.First())
-                    .ToListAsync();
-            }
-            else if (period == "1m")
-            {
-                // One month, return one point per 3 days
-                var compareTime = DateTime.UtcNow.AddDays(-31);
-                var allData = await _dbContext.UserValuations
-                    .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
-                    .GroupBy(x => x.Timestamp.Day)
-                    .Select(x => x.First())
-                    .ToListAsync();
-
-                var orderedData = allData.OrderBy(x => x.Timestamp).ToList();
-
-                data = new List<UserValuation>();
-                for (var i = orderedData.Count - 1; i >= 0; i -= 3)
-                    data.Add(orderedData[i]);
-            }
-            else
-            {
-                // One year, return one point per month
-                var compareTime = DateTime.UtcNow.AddDays(-366);
-                var allData = await _dbContext.UserValuations
-                    .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
-                    .GroupBy(x => x.Timestamp.Day)
-                    .Select(x => x.First())
-                    .ToListAsync();
-
-                var lastMonth = -1;
-                data = new List<UserValuation>();
-                foreach (var item in allData.OrderBy(x => x.Timestamp))
+                case "1w":
                 {
-                    if (item.Timestamp.Month != lastMonth)
+                    // One week, return one point per day
+                    var compareTime = DateTime.UtcNow.AddDays(-8);
+                    data = await DbContext.UserValuations
+                        .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
+                        .OrderBy(x => x.Timestamp)
+                        .GroupBy(x => x.Timestamp.Day)
+                        .Select(x => x.First())
+                        .ToListAsync();
+                    break;
+                }
+                case "1m":
+                {
+                    // One month, return one point per 3 days
+                    var compareTime = DateTime.UtcNow.AddDays(-31);
+                    var allData = await DbContext.UserValuations
+                        .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
+                        .GroupBy(x => x.Timestamp.Day)
+                        .Select(x => x.First())
+                        .ToListAsync();
+
+                    var orderedData = allData.OrderBy(x => x.Timestamp).ToList();
+
+                    data = new List<UserValuation>();
+                    for (var i = orderedData.Count - 1; i >= 0; i -= 3)
+                        data.Add(orderedData[i]);
+                    break;
+                }
+                default:
+                {
+                    // One year, return one point per month
+                    var compareTime = DateTime.UtcNow.AddDays(-366);
+                    var allData = await DbContext.UserValuations
+                        .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
+                        .GroupBy(x => x.Timestamp.Day)
+                        .Select(x => x.First())
+                        .ToListAsync();
+
+                    var lastMonth = -1;
+                    data = [];
+                    foreach (var item in allData.OrderBy(x => x.Timestamp))
                     {
+                        if (item.Timestamp.Month == lastMonth) 
+                            continue;
+                        
                         data.Add(item);
                         lastMonth = item.Timestamp.Month;
                     }
+
+                    break;
                 }
             }
 
             return ApiResult<IEnumerable<ApiUserHistoryItem>>.Ok(data.OrderBy(x => x.Timestamp).Select(x => new ApiUserHistoryItem
             {
                 Value = x.Value,
-                Timestamp = new DateTime(x.Timestamp.Year, x.Timestamp.Month, x.Timestamp.Day)
+                Timestamp = new DateTime(x.Timestamp.Year, x.Timestamp.Month, x.Timestamp.Day, 0, 0, 0, DateTimeKind.Utc)
             }));
         }
 
         [HttpGet("assets")]
         public async Task<ApiResult<IEnumerable<ApiAssetBalance>>> GetUserAssetsAsync(int amount = 10)
         {
-            var dataExchange = await _dbContext.UserTotalExchangeAssetBalances(UserId).OrderByDescending(x => x.UsdValue).Take(amount).ToListAsync();
-            var dataExternal = await _dbContext.UserExternalBalances(UserId).OrderByDescending(x => x.UsdValue).Take(amount).ToListAsync();
+            var dataExchange = await DbContext.UserTotalExchangeAssetBalances(UserId).OrderByDescending(x => x.UsdValue).Take(amount).ToListAsync();
+            var dataExternal = await DbContext.UserExternalBalances(UserId).OrderByDescending(x => x.UsdValue).Take(amount).ToListAsync();
 
             var result = new List<ApiAssetBalance>();
             foreach (var item in dataExchange)
@@ -221,7 +222,7 @@ namespace CryptoManager.Net.Controllers
         [HttpPost("external")]
         public async Task<ApiResult> UpdateExternalBalanceAsync([FromBody] UpdateExternalBalanceRequest request)
         {
-            var existingBalance = await _dbContext.UserExternalBalances.SingleOrDefaultAsync(x => x.UserId == UserId && x.Asset == request.Asset);
+            var existingBalance = await DbContext.UserExternalBalances.SingleOrDefaultAsync(x => x.UserId == UserId && x.Asset == request.Asset);
             if (existingBalance == null)
             {
                 existingBalance = new UserExternalBalance()
@@ -230,23 +231,23 @@ namespace CryptoManager.Net.Controllers
                     Asset = request.Asset,
                     UserId = UserId
                 };
-                _dbContext.UserExternalBalances.Add(existingBalance);
+                DbContext.UserExternalBalances.Add(existingBalance);
             }
 
             existingBalance.Total = request.Total;
-            await _dbContext.SaveChangesAsync();
+            await DbContext.SaveChangesAsync();
             return ApiResult.Ok();
         }
 
         [HttpDelete("external/{id}")]
         public async Task<ApiResult> DeleteExternalBalanceAsync(string id)
         {
-            var existingBalance = await _dbContext.UserExternalBalances.SingleOrDefaultAsync(x => x.UserId == UserId && x.Id == id);
+            var existingBalance = await DbContext.UserExternalBalances.SingleOrDefaultAsync(x => x.UserId == UserId && x.Id == id);
             if (existingBalance == null)
                 return ApiResult.Ok();
 
-            _dbContext.UserExternalBalances.Remove(existingBalance);
-            await _dbContext.SaveChangesAsync();
+            DbContext.UserExternalBalances.Remove(existingBalance);
+            await DbContext.SaveChangesAsync();
             return ApiResult.Ok();
         }
 
@@ -256,13 +257,13 @@ namespace CryptoManager.Net.Controllers
             if (!await CheckUserUpdateTopicAsync(UserUpdateType.Balances))
                 return ApiResult.Ok();
 
-            var apiKeys = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && exchange == null ? true : x.Exchange == exchange).ToListAsync();
+            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && exchange == null ? true : x.Exchange == exchange).ToListAsync();
             if (!string.IsNullOrEmpty(exchange) && !apiKeys.Any())
                 return ApiResult.Error(ApiErrors.NoApiKeyConfigured);
 
             var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
-            var client = _clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 
             var balanceResults = await client.GetBalancesAsync(new GetBalancesRequest(SharedAccountType.Spot), apiKeys.Select(x => x.Exchange));
 
@@ -280,7 +281,7 @@ namespace CryptoManager.Net.Controllers
                 }));
             }
 
-            await _dbContext.BulkInsertOrUpdateAsync(dbBalances, new BulkConfig { WithHoldlock = false });
+            await DbContext.BulkInsertOrUpdateAsync(dbBalances, new BulkConfig { WithHoldlock = false });
             return ApiResult.Ok();
         }
     }

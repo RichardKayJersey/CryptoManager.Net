@@ -19,16 +19,10 @@ namespace CryptoManager.Net.Controllers
     [Route("[controller]")]
     [ResponseCache(Duration = 3, Location = ResponseCacheLocation.Client, VaryByQueryKeys = ["*"])]
     [ServerCache(Duration = 3)]
-    public class OrdersController : ApiController
+    public class OrdersController(ILogger<BalancesController> logger, IExchangeUserClientProvider clientProvider, TrackerContext dbContext)
+        : ApiController(dbContext)
     {
-        private readonly ILogger _logger;
-        private readonly IExchangeUserClientProvider _clientProvider;
-
-        public OrdersController(ILogger<BalancesController> logger, IExchangeUserClientProvider clientProvider, TrackerContext dbContext) : base(dbContext)
-        {
-            _logger = logger;
-            _clientProvider = clientProvider;
-        }
+        private readonly ILogger _logger = logger;
 
         [HttpGet("open")]
         public async Task<ApiResultPaged<IEnumerable<ApiOrder>>> ListOpenAsync(
@@ -40,7 +34,7 @@ namespace CryptoManager.Net.Controllers
             int page = 1,
             int pageSize = 20)
         {
-            var dbQuery = _dbContext.UserOrders.Where(x => x.UserId == UserId && x.Status == SharedOrderStatus.Open);
+            var dbQuery = DbContext.UserOrders.Where(x => x.UserId == UserId && x.Status == SharedOrderStatus.Open);
             if (!string.IsNullOrEmpty(exchange))
                 dbQuery = dbQuery.Where(x => x.Exchange == exchange);
 
@@ -100,7 +94,7 @@ namespace CryptoManager.Net.Controllers
             int pageSize = 20)
         {
             var partSymbolId = $"-{baseAsset}-{quoteAsset}";
-            var dbQuery = _dbContext.UserOrders.Where(x => x.UserId == UserId && (exchange == null ? true : x.Exchange == exchange) && x.SymbolId.EndsWith(partSymbolId) && x.Status != SharedOrderStatus.Open);
+            var dbQuery = DbContext.UserOrders.Where(x => x.UserId == UserId && (exchange == null ? true : x.Exchange == exchange) && x.SymbolId.EndsWith(partSymbolId) && x.Status != SharedOrderStatus.Open);
 
             if (string.IsNullOrEmpty(orderBy))
                 orderBy = nameof(ApiOrder.CreateTime);
@@ -144,13 +138,13 @@ namespace CryptoManager.Net.Controllers
         public async Task<ApiResult> PlaceOrderAsync([FromBody] PlaceOrderRequest request)
         {
             var symbolData = request.SymbolId.Split("-");
-            var apiKey = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && x.Exchange == symbolData[0]).SingleOrDefaultAsync();
+            var apiKey = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && x.Exchange == symbolData[0]).SingleOrDefaultAsync();
             if (apiKey == null)
                 return ApiResult.Error(ApiErrors.NoApiKeyConfigured);
 
             var environments = new Dictionary<string, string?>() { { apiKey.Exchange, apiKey.Environment } };
             var credentials = new Dictionary<string, ApiCredentials>() { { apiKey.Exchange, new ApiCredentials(apiKey.Key, apiKey.Secret, apiKey.Pass) } };
-            var client = _clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
 
             var price = request.LimitPrice;
             var orderClient = client.GetSpotOrderClient(symbolData[0]);
@@ -158,7 +152,7 @@ namespace CryptoManager.Net.Controllers
             {
                 // Some exchanges require a price to be sent even for market orders so they can calculate a slippage and simulate a market order even 
                 // if the exchange doesn't directly support it
-                var ticker = await _dbContext.Symbols.SingleAsync(x => x.Id == request.SymbolId);
+                var ticker = await DbContext.Symbols.SingleAsync(x => x.Id == request.SymbolId);
                 price = ticker.LastPrice?.Normalize();
             }
 
@@ -181,18 +175,18 @@ namespace CryptoManager.Net.Controllers
         [HttpDelete("{id}")]
         public async Task<ApiResult> CancelOrderAsync(string id)
         {
-            var order = await _dbContext.UserOrders.SingleOrDefaultAsync(x => x.UserId == UserId && x.Id == id);
+            var order = await DbContext.UserOrders.SingleOrDefaultAsync(x => x.UserId == UserId && x.Id == id);
             if (order == null)
             {
                 _logger.LogDebug("Order to cancel not found");
                 return ApiResult.Error(ErrorType.UnknownOrder, null, "Not found");
             }
 
-            var apiKeys = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && x.Exchange == order.Exchange).ToListAsync();
+            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && x.Exchange == order.Exchange).ToListAsync();
 
             var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
-            var client = _clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
 
             var symbolData = order.SymbolId.Split("-");
             var sharedSymbol = new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2]);
@@ -206,7 +200,7 @@ namespace CryptoManager.Net.Controllers
         [HttpGet("{id}")]
         public async Task<ApiResult<ApiOrder>> GetOrderAsync(string id)
         {
-            var order = await _dbContext.UserOrders.Where(x => x.UserId == UserId && x.Id == id).SingleOrDefaultAsync();
+            var order = await DbContext.UserOrders.Where(x => x.UserId == UserId && x.Id == id).SingleOrDefaultAsync();
             if (order == null)
                 return ApiResult<ApiOrder>.Error(ErrorType.UnknownOrder, null, "Order not found");
 
@@ -238,7 +232,7 @@ namespace CryptoManager.Net.Controllers
             if (!string.IsNullOrEmpty(symbolId))
                 symbolData = symbolId.Split("-");
 
-            var keyQuery = _dbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid);
+            var keyQuery = DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid);
             if (symbolData != null)
                 keyQuery = keyQuery.Where(x => x.Exchange == symbolData[0]);
             var apiKeys = await keyQuery.ToListAsync();
@@ -247,7 +241,7 @@ namespace CryptoManager.Net.Controllers
 
             var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
-            var client = _clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
 
             ExchangeWebResult<SharedSpotOrder[]>[] orders;
             if (symbolData == null)
@@ -267,7 +261,7 @@ namespace CryptoManager.Net.Controllers
 
 #warning If open orders doesn't return an order we currently have as open we should close it
             var dbOrders = orders.Where(x => x.Success).SelectMany(x => x.Data.Select(y => ParseOrder(x.Exchange, y))).ToArray();
-            await _dbContext.BulkInsertOrUpdateAsync(dbOrders, new BulkConfig { WithHoldlock = false });
+            await DbContext.BulkInsertOrUpdateAsync(dbOrders, new BulkConfig { WithHoldlock = false });
 
 #warning Ignore errors here because they're probably because of symbol not existing. Should first check if the symbol exists on the exchange
             //var errors = orders.Where(x => !x).Select(x => new ApiError(x.Error!.ErrorType, x.Error.ErrorCode, x.Exchange + ": " +x.Error.Message));
@@ -283,14 +277,14 @@ namespace CryptoManager.Net.Controllers
             if (!await CheckUserUpdateTopicAsync(UserUpdateType.ClosedOrders))
                 return ApiResult.Ok();
 
-            var apiKeys = await _dbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && (exchange == null ? true : x.Exchange == exchange)).ToListAsync();
+            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && (exchange == null ? true : x.Exchange == exchange)).ToListAsync();
             if (apiKeys == null)
                 return ApiResult.Error(ApiErrors.NoApiKeyConfigured);
 
             var exchanges = apiKeys.Select(x => x.Exchange);
             var environments = apiKeys.ToDictionary(x => x.Exchange, x => x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
-            var client = _clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
 
             var symbol = new SharedSymbol(TradingMode.Spot, baseAsset, quoteAsset);
             var closedOrders = await client.GetSpotClosedOrdersAsync(new GetClosedOrdersRequest(symbol), exchanges);
@@ -298,7 +292,7 @@ namespace CryptoManager.Net.Controllers
             var dbOrders = closedOrders.Where(x => x.Success).SelectMany(y => y.Data.Select(x => ParseOrder(y.Exchange, x)));
             // Want to update full?
             // Maybe keep a track of until what timestamp a users order history is fully synced so a new update can request up to that point?
-            await _dbContext.BulkInsertOrUpdateAsync(dbOrders, new BulkConfig { WithHoldlock = false });
+            await DbContext.BulkInsertOrUpdateAsync(dbOrders, new BulkConfig { WithHoldlock = false });
 
 #warning Ignore errors here because they're probably because of symbol not existing. Should first check if the symbol exists on the exchange
             //var failed = closedOrders.FirstOrDefault(x => !x.Success);

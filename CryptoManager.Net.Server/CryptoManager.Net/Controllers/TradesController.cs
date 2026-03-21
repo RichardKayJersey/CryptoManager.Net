@@ -49,7 +49,7 @@ namespace CryptoManager.Net.Controllers
 
             dbQuery = orderDirection == OrderDirection.Ascending
                 ? dbQuery.OrderBy(order)
-                : dbQuery.OrderByDescending(order);
+                : dbQuery.OrderBy(x => x.CreateTime == null).ThenByDescending(order);
 
             var total = await dbQuery.CountAsync();
             var pageData = await dbQuery.Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();

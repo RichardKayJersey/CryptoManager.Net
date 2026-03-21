@@ -38,7 +38,7 @@ public class SymbolsController(ILogger<SymbolsController> logger, TrackerContext
             dbQuery = dbQuery.Where(x => x.Exchange == exchange);
 
         if (!string.IsNullOrEmpty(query))
-            dbQuery = dbQuery.Where(x => x.Name.Contains(query));
+            dbQuery = dbQuery.Where(x => EF.Functions.ILike(x.Name, $"%{query}%"));
 
         if (!string.IsNullOrEmpty(baseAsset))
             dbQuery = dbQuery.Where(x => x.BaseAsset == baseAsset);
@@ -59,8 +59,8 @@ public class SymbolsController(ILogger<SymbolsController> logger, TrackerContext
         };
 
         dbQuery = orderDirection == OrderDirection.Ascending
-            ? dbQuery.OrderBy(order)
-            : dbQuery.OrderByDescending(order);
+            ? dbQuery.OrderBy(x => x.UsdVolume == null).ThenBy(order)
+            : dbQuery.OrderBy(x => x.UsdVolume == null).ThenByDescending(order);
 
         var total = await dbQuery.CountAsync();
         var result = await dbQuery.Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();

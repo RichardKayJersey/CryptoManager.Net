@@ -39,7 +39,7 @@ namespace CryptoManager.Net.Controllers
         {
             var dbQuery = DbContext.UserExchangeBalances(UserId, exchange);
             if (!string.IsNullOrEmpty(query))
-                dbQuery = dbQuery.Where(x => x.Asset.Contains(query));
+                dbQuery = dbQuery.Where(x => EF.Functions.ILike(x.Asset, $"%{query}%"));
 
             if (!string.IsNullOrEmpty(asset))
                 dbQuery = dbQuery.Where(x => x.Asset == asset);
@@ -64,13 +64,13 @@ namespace CryptoManager.Net.Controllers
             var total = await dbQuery.CountAsync();
             var x = dbQuery.Skip((page - 1) * pageSize).Take(pageSize).ToQueryString();
             var pageData = await dbQuery.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-            return ApiResultPaged<IEnumerable<ApiBalance>>.Ok(page, pageSize, total, pageData.Select(x => new ApiBalance
+            return ApiResultPaged<IEnumerable<ApiBalance>>.Ok(page, pageSize, total, pageData.Select(y => new ApiBalance
             {
-                Exchange = x.Exchange,
-                Asset = x.Asset,
-                Available = x.Available,
-                Total = x.Total,
-                UsdValue = x.UsdValue
+                Exchange = y.Exchange,
+                Asset = y.Asset,
+                Available = y.Available,
+                Total = y.Total,
+                UsdValue = y.UsdValue
             }));
         }
 
@@ -84,7 +84,7 @@ namespace CryptoManager.Net.Controllers
         {
             var dbQuery = DbContext.UserExternalBalances(UserId);
             if (!string.IsNullOrEmpty(query))
-                dbQuery = dbQuery.Where(x => x.Asset.Contains(query));
+                dbQuery = dbQuery.Where(x => EF.Functions.ILike(x.Asset, $"%{query}%"));
 
             if (string.IsNullOrEmpty(orderBy))
                 orderBy = nameof(ApiBalance.UsdValue);
@@ -104,12 +104,12 @@ namespace CryptoManager.Net.Controllers
             var total = await dbQuery.CountAsync();
             var x = dbQuery.Skip((page - 1) * pageSize).Take(pageSize).ToQueryString();
             var pageData = await dbQuery.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-            return ApiResultPaged<IEnumerable<ApiBalance>>.Ok(page, pageSize, total, pageData.Select(x => new ApiBalance
+            return ApiResultPaged<IEnumerable<ApiBalance>>.Ok(page, pageSize, total, pageData.Select(y => new ApiBalance
             {
-                Id = x.Id,
-                Asset = x.Asset,
-                Total = x.Total,
-                UsdValue = x.UsdValue
+                Id = y.Id,
+                Asset = y.Asset,
+                Total = y.Total,
+                UsdValue = y.UsdValue
             }));
         }
 
@@ -134,57 +134,57 @@ namespace CryptoManager.Net.Controllers
             switch (period)
             {
                 case "1w":
-                {
-                    // One week, return one point per day
-                    var compareTime = DateTime.UtcNow.AddDays(-8);
-                    data = await DbContext.UserValuations
-                        .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
-                        .OrderBy(x => x.Timestamp)
-                        .GroupBy(x => x.Timestamp.Day)
-                        .Select(x => x.First())
-                        .ToListAsync();
-                    break;
-                }
-                case "1m":
-                {
-                    // One month, return one point per 3 days
-                    var compareTime = DateTime.UtcNow.AddDays(-31);
-                    var allData = await DbContext.UserValuations
-                        .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
-                        .GroupBy(x => x.Timestamp.Day)
-                        .Select(x => x.First())
-                        .ToListAsync();
-
-                    var orderedData = allData.OrderBy(x => x.Timestamp).ToList();
-
-                    data = new List<UserValuation>();
-                    for (var i = orderedData.Count - 1; i >= 0; i -= 3)
-                        data.Add(orderedData[i]);
-                    break;
-                }
-                default:
-                {
-                    // One year, return one point per month
-                    var compareTime = DateTime.UtcNow.AddDays(-366);
-                    var allData = await DbContext.UserValuations
-                        .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
-                        .GroupBy(x => x.Timestamp.Day)
-                        .Select(x => x.First())
-                        .ToListAsync();
-
-                    var lastMonth = -1;
-                    data = [];
-                    foreach (var item in allData.OrderBy(x => x.Timestamp))
                     {
-                        if (item.Timestamp.Month == lastMonth) 
-                            continue;
-                        
-                        data.Add(item);
-                        lastMonth = item.Timestamp.Month;
+                        // One week, return one point per day
+                        var compareTime = DateTime.UtcNow.AddDays(-8);
+                        data = await DbContext.UserValuations
+                            .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
+                            .OrderBy(x => x.Timestamp)
+                            .GroupBy(x => x.Timestamp.Day)
+                            .Select(x => x.First())
+                            .ToListAsync();
+                        break;
                     }
+                case "1m":
+                    {
+                        // One month, return one point per 3 days
+                        var compareTime = DateTime.UtcNow.AddDays(-31);
+                        var allData = await DbContext.UserValuations
+                            .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
+                            .GroupBy(x => x.Timestamp.Day)
+                            .Select(x => x.First())
+                            .ToListAsync();
 
-                    break;
-                }
+                        var orderedData = allData.OrderBy(x => x.Timestamp).ToList();
+
+                        data = new List<UserValuation>();
+                        for (var i = orderedData.Count - 1; i >= 0; i -= 3)
+                            data.Add(orderedData[i]);
+                        break;
+                    }
+                default:
+                    {
+                        // One year, return one point per month
+                        var compareTime = DateTime.UtcNow.AddDays(-366);
+                        var allData = await DbContext.UserValuations
+                            .Where(x => x.UserId == UserId && x.Timestamp > compareTime)
+                            .GroupBy(x => x.Timestamp.Day)
+                            .Select(x => x.First())
+                            .ToListAsync();
+
+                        var lastMonth = -1;
+                        data = [];
+                        foreach (var item in allData.OrderBy(x => x.Timestamp))
+                        {
+                            if (item.Timestamp.Month == lastMonth)
+                                continue;
+
+                            data.Add(item);
+                            lastMonth = item.Timestamp.Month;
+                        }
+
+                        break;
+                    }
             }
 
             return ApiResult<IEnumerable<ApiUserHistoryItem>>.Ok(data.OrderBy(x => x.Timestamp).Select(x => new ApiUserHistoryItem
@@ -257,11 +257,11 @@ namespace CryptoManager.Net.Controllers
             if (!await CheckUserUpdateTopicAsync(UserUpdateType.Balances))
                 return ApiResult.Ok();
 
-            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && exchange == null ? true : x.Exchange == exchange).ToListAsync();
+            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && exchange == null || x.Exchange == exchange).ToListAsync();
             if (!string.IsNullOrEmpty(exchange) && !apiKeys.Any())
                 return ApiResult.Error(ApiErrors.NoApiKeyConfigured);
 
-            var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
+            var environments = apiKeys.ToDictionary(x => x.Exchange, x => x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
             var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 

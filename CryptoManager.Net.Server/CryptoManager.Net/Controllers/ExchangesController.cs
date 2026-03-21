@@ -60,12 +60,15 @@ public class ExchangesController(
         int page = 1,
         int pageSize = 20)
     {
-        IQueryable<IGrouping<string, ExchangeSymbol>> dbQuery = DbContext.Symbols.GroupBy(x => x.Exchange);
+        IQueryable<ExchangeSymbol> symbolQuery = DbContext.Symbols;
+
         if (_enabledExchanges != null)
-            dbQuery = dbQuery.Where(x => _enabledExchanges.Contains(x.Key));
+            symbolQuery = symbolQuery.Where(x => _enabledExchanges.Contains(x.Exchange));
 
         if (!string.IsNullOrEmpty(query))
-            dbQuery = dbQuery.Where(x => x.Key.Contains(query));
+            symbolQuery = symbolQuery.Where(x => EF.Functions.ILike(x.Exchange, $"%{query}%"));
+
+        var dbQuery = symbolQuery.GroupBy(x => x.Exchange);
 
         if (string.IsNullOrEmpty(orderBy))
             orderBy = nameof(ExchangeSymbol.UsdVolume);
@@ -73,8 +76,8 @@ public class ExchangesController(
         var projection = dbQuery.Select(x => new ExchangeProjection
         {
             Exchange = x.Key,
-            Symbols = x.Where(x => x.Enabled == true).Count(),
-            UsdVolume = x.Sum(x => x.UsdVolume ?? 0)
+            Symbols = x.Count(y => y.Enabled == true),
+            UsdVolume = x.Sum(y => y.UsdVolume ?? 0)
         });
 
         Expression<Func<ExchangeProjection, decimal?>> order = orderBy switch
@@ -108,8 +111,8 @@ public class ExchangesController(
         var stats = await dbQuery.Select(x => new ExchangeProjection
         {
             Exchange = x.Key,
-            Symbols = x.Where(x => x.Enabled == true).Count(),
-            UsdVolume = x.Sum(x => x.UsdVolume ?? 0)
+            Symbols = x.Count(y => y.Enabled == true),
+            UsdVolume = x.Sum(y => y.UsdVolume ?? 0)
         }).SingleOrDefaultAsync();
 
         if (stats == null)

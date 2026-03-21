@@ -60,7 +60,7 @@ namespace CryptoManager.Net.Controllers
 
             dbQuery = orderDirection == OrderDirection.Ascending
                 ? dbQuery.OrderBy(order)
-                : dbQuery.OrderByDescending(order);
+                : dbQuery.OrderBy(x => x.OrderPrice == null).ThenByDescending(order);
 
             var total = await dbQuery.CountAsync();
             var pageData = await dbQuery.Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();
@@ -111,7 +111,7 @@ namespace CryptoManager.Net.Controllers
 
             dbQuery = orderDirection == OrderDirection.Ascending
                 ? dbQuery.OrderBy(order)
-                : dbQuery.OrderByDescending(order);
+                : dbQuery.OrderBy(x => x.OrderPrice == null).ThenByDescending(order);
 
             var total = await dbQuery.CountAsync();
             var pageData = await dbQuery.Skip((page - 1) * pageSize).Take(pageSize).AsNoTracking().ToListAsync();
@@ -144,7 +144,7 @@ namespace CryptoManager.Net.Controllers
 
             var environments = new Dictionary<string, string?>() { { apiKey.Exchange, apiKey.Environment } };
             var credentials = new Dictionary<string, ApiCredentials>() { { apiKey.Exchange, new ApiCredentials(apiKey.Key, apiKey.Secret, apiKey.Pass) } };
-            var client = clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 
             var price = request.LimitPrice;
             var orderClient = client.GetSpotOrderClient(symbolData[0]);
@@ -184,9 +184,9 @@ namespace CryptoManager.Net.Controllers
 
             var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && x.Exchange == order.Exchange).ToListAsync();
 
-            var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
+            var environments = apiKeys.ToDictionary(x => x.Exchange, x => x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
-            var client = clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 
             var symbolData = order.SymbolId.Split("-");
             var sharedSymbol = new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2]);
@@ -239,9 +239,9 @@ namespace CryptoManager.Net.Controllers
             if (!apiKeys.Any())
                 return ApiResult.Error(ApiErrors.NoApiKeyConfigured);
 
-            var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
+            var environments = apiKeys.ToDictionary(x => x.Exchange, x => x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
-            var client = clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 
             ExchangeWebResult<SharedSpotOrder[]>[] orders;
             if (symbolData == null)
@@ -249,7 +249,7 @@ namespace CryptoManager.Net.Controllers
                 // Filter out any clients for which the symbol parameter is required since we don't have it
                 var exchanges = apiKeys.Select(x => x.Exchange).ToList();
                 var orderClients = client.GetSpotOrderClients().Where(x => exchanges.Contains(x.Exchange)).ToList();
-                foreach (var symbolIdRequiredClient in orderClients.Where(x => x.GetOpenSpotOrdersOptions.RequiredOptionalParameters.Any(x => x.Name == nameof(GetOpenOrdersRequest.Symbol))))
+                foreach (var symbolIdRequiredClient in orderClients.Where(x => x.GetOpenSpotOrdersOptions.RequiredOptionalParameters.Any(parameterDescription => parameterDescription.Name == nameof(GetOpenOrdersRequest.Symbol))))
                     exchanges.Remove(symbolIdRequiredClient.Exchange);
 
                 orders = await client.GetSpotOpenOrdersAsync(new GetOpenOrdersRequest(), exchanges);
@@ -277,14 +277,14 @@ namespace CryptoManager.Net.Controllers
             if (!await CheckUserUpdateTopicAsync(UserUpdateType.ClosedOrders))
                 return ApiResult.Ok();
 
-            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && (exchange == null ? true : x.Exchange == exchange)).ToListAsync();
+            var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && (exchange == null || x.Exchange == exchange)).ToListAsync();
             if (apiKeys == null)
                 return ApiResult.Error(ApiErrors.NoApiKeyConfigured);
 
             var exchanges = apiKeys.Select(x => x.Exchange);
             var environments = apiKeys.ToDictionary(x => x.Exchange, x => x.Environment);
             var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
-            var client = clientProvider.GetRestClient(UserId.ToString()!, new ExchangeCredentials(credentials), environments);
+            var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 
             var symbol = new SharedSymbol(TradingMode.Spot, baseAsset, quoteAsset);
             var closedOrders = await client.GetSpotClosedOrdersAsync(new GetClosedOrdersRequest(symbol), exchanges);

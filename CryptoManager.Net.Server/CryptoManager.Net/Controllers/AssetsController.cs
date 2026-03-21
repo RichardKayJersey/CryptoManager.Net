@@ -39,7 +39,7 @@ public class AssetsController(
             dbQuery = dbQuery.Where(x => x.AssetType == assetType.Value);
 
         if (!string.IsNullOrEmpty(query))
-            dbQuery = dbQuery.Where(x => x.Id.Contains(query));
+            dbQuery = dbQuery.Where(x => EF.Functions.ILike(x.Id, $"%{query}%"));
 
         if (string.IsNullOrEmpty(orderBy))
             orderBy = nameof(ApiAsset.VolumeUsd);

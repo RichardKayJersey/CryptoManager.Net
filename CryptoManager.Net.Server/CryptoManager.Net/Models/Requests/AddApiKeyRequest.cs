@@ -1,4 +1,4 @@
-﻿namespace CryptoManager.Net.ApiModels.Requests
+﻿namespace CryptoManager.Net.Models.Requests
 {
     public class AddApiKeyRequest
     {

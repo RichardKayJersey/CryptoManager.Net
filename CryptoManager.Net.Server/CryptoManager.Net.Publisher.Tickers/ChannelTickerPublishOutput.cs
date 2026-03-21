@@ -1,21 +1,14 @@
 ﻿using CryptoManager.Net.Models;
-using CryptoManager.Net.Publish;
 using System.Threading.Channels;
+using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net.Publisher.Tickers
 {
-    public class ChannelTickerPublishOutput : IPublishOutput<Ticker>
+    public class ChannelTickerPublishOutput(ChannelWriter<PublishItem<Ticker>> channelWriter) : IPublishOutput<Ticker>
     {
-        private readonly ChannelWriter<PublishItem<Ticker>> _channelWriter;
-
-        public ChannelTickerPublishOutput(ChannelWriter<PublishItem<Ticker>> channelWriter)
-        {
-            _channelWriter = channelWriter;
-        }
-
         public async Task PublishAsync(PublishItem<Ticker> item)
         {
-            await _channelWriter.WriteAsync(item);
+            await channelWriter.WriteAsync(item);
         }
     }
 }

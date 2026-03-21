@@ -1,6 +1,6 @@
 ﻿using CryptoManager.Net.Models;
-using CryptoManager.Net.Publish;
 using System.Threading.Channels;
+using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net
 {

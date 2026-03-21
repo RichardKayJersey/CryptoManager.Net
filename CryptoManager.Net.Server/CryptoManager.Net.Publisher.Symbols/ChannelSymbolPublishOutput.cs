@@ -1,20 +1,14 @@
-﻿using CryptoManager.Net.Models;
-using System.Threading.Channels;
+﻿using System.Threading.Channels;
+using CryptoManager.Net.Data;
+using CryptoManager.Net.Models;
 
-namespace CryptoManager.Net.Publish
+namespace CryptoManager.Net.Publisher.Symbols
 {
-    public class ChannelSymbolPublishOutput : IPublishOutput<Symbol>
+    public class ChannelSymbolPublishOutput(ChannelWriter<PublishItem<Symbol>> channelWriter) : IPublishOutput<Symbol>
     {
-        private readonly ChannelWriter<PublishItem<Symbol>> _channelWriter;
-
-        public ChannelSymbolPublishOutput(ChannelWriter<PublishItem<Symbol>> channelWriter)
-        {
-            _channelWriter = channelWriter;
-        }
-
         public async Task PublishAsync(PublishItem<Symbol> item)
         {
-            await _channelWriter.WriteAsync(item);
+            await channelWriter.WriteAsync(item);
         }
     }
 }

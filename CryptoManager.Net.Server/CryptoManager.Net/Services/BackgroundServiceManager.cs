@@ -1,27 +1,21 @@
-﻿using CryptoManager.Net.Publish;
+﻿using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net.Services
 {
-    public class BackgroundServiceManager : IHostedService
+    public class BackgroundServiceManager(IEnumerable<IBackgroundService> backgroundServices) : IHostedService
     {
-        private readonly IEnumerable<IBackgroundService> _backgroundServices;
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private Task[]? _backgroundTasks;
 
-        public BackgroundServiceManager(IEnumerable<IBackgroundService> backgroundServices)
-        {
-            _backgroundServices = backgroundServices;
-        }
-
         public Task StartAsync(CancellationToken cancellationToken)
         {
-            _backgroundTasks = _backgroundServices.Select(x => x.ExecuteAsync(_cts.Token)).ToArray();
+            _backgroundTasks = backgroundServices.Select(x => x.ExecuteAsync(_cts.Token)).ToArray();
             return Task.CompletedTask;
         }
 
         public async Task StopAsync(CancellationToken cancellationToken)
         {
-            _cts.Cancel();
+            await _cts.CancelAsync();
             await Task.WhenAll(_backgroundTasks!);
         }
     }

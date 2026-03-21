@@ -1,33 +1,27 @@
-﻿using CryptoManager.Net.Database;
+﻿using CryptoManager.Net.Data;
+using CryptoManager.Net.Database;
 using CryptoManager.Net.Database.Models;
-using CryptoManager.Net.Publish;
 using EFCore.BulkExtensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace CryptoManager.Net.Analyzers
 {
-    public class UserPortfolioSnapshotService : IBackgroundService
+    public class UserPortfolioSnapshotService(ILogger<UserPortfolioSnapshotService> logger, IDbContextFactory<TrackerContext> dbContextFactory)
+        : IBackgroundService
     {
-        private readonly ILogger _logger;
-        private readonly IDbContextFactory<TrackerContext> _dbContextFactory;
-
-        public UserPortfolioSnapshotService(ILogger<UserPortfolioSnapshotService> logger, IDbContextFactory<TrackerContext> dbContextFactory)
-        {
-            _dbContextFactory = dbContextFactory;
-            _logger = logger;
-        }
+        private readonly ILogger _logger = logger;
 
         public async Task ExecuteAsync(CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
             {
-                using (var context = _dbContextFactory.CreateDbContext())
+                await using (var context = await dbContextFactory.CreateDbContextAsync(ct))
                 {
                     try
                     {
-                        var allUserExchangeBalances = await context.AllUserExchangeBalances().ToListAsync();
-                        var allUserExternalBalances = await context.AllUserExternalBalances().ToListAsync();
+                        var allUserExchangeBalances = await context.AllUserExchangeBalances().ToListAsync(cancellationToken: ct);
+                        var allUserExternalBalances = await context.AllUserExternalBalances().ToListAsync(cancellationToken: ct);
                         var timestamp = DateTime.UtcNow;
 
                         var data = new Dictionary<int, UserValuation>();
@@ -53,7 +47,7 @@ namespace CryptoManager.Net.Analyzers
                             valuation.Value += item.UsdValue;
                         }
 
-                        await context.BulkInsertOrUpdateAsync(data.Values.ToList(), new BulkConfig { WithHoldlock = false });
+                        await context.BulkInsertOrUpdateAsync(data.Values.ToList(), new BulkConfig { WithHoldlock = false }, cancellationToken: ct);
                     }
                     catch (Exception ex)
                     {
@@ -62,11 +56,15 @@ namespace CryptoManager.Net.Analyzers
                     }
                 }
 
-                try { await Task.Delay(GetWait(), ct); } catch (Exception) { }
+                try { await Task.Delay(GetWait(), ct); }
+                catch (Exception)
+                {
+                    // ignored
+                }
             }
         }
 
-        private TimeSpan GetWait()
+        private static TimeSpan GetWait()
         {
             var time = DateTime.UtcNow;
             var offset = new DateTime(time.Year, time.Month, time.Day, time.Hour, 0, 0, DateTimeKind.Utc).AddHours(1);

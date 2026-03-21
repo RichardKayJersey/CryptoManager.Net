@@ -4,21 +4,21 @@ namespace CryptoManager.Net.Data
 {
     public class DataBatcher<T>
     {
-        private readonly ConcurrentDictionary<string, T> _store = new ConcurrentDictionary<string, T>();
+        private readonly ConcurrentDictionary<string, T> _store = new();
         private readonly Func<Dictionary<string, T>, Task> _callback;
         private readonly Func<T, T, T> _updateFunc;
-        private readonly SemaphoreSlim _sem = new SemaphoreSlim(1, 1);
+        private readonly SemaphoreSlim _sem = new(1, 1);
         private readonly TimeSpan _triggerInterval;
         private Task _processingTask = Task.CompletedTask;
         private readonly Lock _locker = new Lock();
-        private CancellationTokenSource _cts = new CancellationTokenSource();
-        private ManualResetEvent _triggerEvent = new ManualResetEvent(false);
+        private readonly CancellationTokenSource _cts = new();
+        private readonly ManualResetEvent _triggerEvent = new(false);
 
         public DataBatcher(TimeSpan triggerInterval, Func<Dictionary<string, T>, Task> callback, Func<T, T, T>? updateFunc = null)
         {
             _triggerInterval = triggerInterval;
             _callback = callback;
-            _updateFunc = updateFunc ?? ((xExisting, xUpdate) => xUpdate);
+            _updateFunc = updateFunc ?? ((_, xUpdate) => xUpdate);
         }
 
         public Task StartAsync()
@@ -29,7 +29,7 @@ namespace CryptoManager.Net.Data
 
         public async Task StopAsync()
         {
-            _cts.Cancel();
+            await _cts.CancelAsync();
             await _processingTask;
         }
 
@@ -59,28 +59,21 @@ namespace CryptoManager.Net.Data
 
         private async Task ProcessAsync()
         {
-            try
+            while (!_cts.IsCancellationRequested)
             {
-                while (!_cts.IsCancellationRequested)
+                _triggerEvent.WaitOne();
+                await Task.Delay(_triggerInterval);
+
+                Dictionary<string, T> data;
+                lock (_locker)
                 {
-                    _triggerEvent.WaitOne();
-                    await Task.Delay(_triggerInterval);
-
-                    Dictionary<string, T> data;
-                    lock (_locker)
-                    {
-                        data = _store.ToDictionary(x => x.Key, x => x.Value);
-                        _store.Clear();
-                    }
-                    _triggerEvent.Reset();
-
-                    if (data.Any())
-                        await _callback(data);
+                    data = _store.ToDictionary(x => x.Key, x => x.Value);
+                    _store.Clear();
                 }
-            }
-            catch (Exception)
-            {
-                throw;
+                _triggerEvent.Reset();
+
+                if (data.Any())
+                    await _callback(data);
             }
         }
     }

@@ -1,4 +1,4 @@
-﻿namespace CryptoManager.Net.Publish
+﻿namespace CryptoManager.Net.Data
 {
     public interface IBackgroundService
     {

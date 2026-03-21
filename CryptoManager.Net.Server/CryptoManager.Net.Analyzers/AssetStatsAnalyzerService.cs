@@ -1,11 +1,11 @@
 ﻿using CryptoExchange.Net.SharedApis;
 using CryptoManager.Net.Database;
 using CryptoManager.Net.Database.Models;
-using CryptoManager.Net.Publish;
 using EFCore.BulkExtensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
+using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net.Analyzers
 {
@@ -20,7 +20,11 @@ namespace CryptoManager.Net.Analyzers
             while (!ct.IsCancellationRequested)
             {
                 await ProcessAsync(ct);
-                try { await Task.Delay(TimeSpan.FromSeconds(10), ct); } catch { }
+                try { await Task.Delay(TimeSpan.FromSeconds(10), ct); }
+                catch
+                {
+                    // ignored
+                }
             }
         }
 

@@ -1,5 +1,4 @@
 ﻿using CryptoExchange.Net.Objects.Errors;
-using CryptoExchange.Net.Objects.Sockets;
 using CryptoExchange.Net.SharedApis;
 using CryptoExchange.Net.Trackers.UserData.Objects;
 using CryptoManager.Net.Auth;
@@ -26,10 +25,10 @@ namespace CryptoManager.Net.Websockets
 
     public class WebsocketManager : IHostedService
     {
-        private ConcurrentDictionary<string, WebsocketConnection> _connections = new ConcurrentDictionary<string, WebsocketConnection>();
+        private readonly ConcurrentDictionary<string, WebsocketConnection> _connections = new ConcurrentDictionary<string, WebsocketConnection>();
 
         private readonly ILogger _logger;
-        private CancellationTokenSource _cts = new CancellationTokenSource();
+        private readonly CancellationTokenSource _cts = new();
 
         private Task? _checkDisconnectTask;
 
@@ -120,19 +119,25 @@ namespace CryptoManager.Net.Websockets
                 {
                     await Task.WhenAll(tasks);
                 }
-                catch (Exception) { }
+                catch (Exception)
+                {
+                    // ignored
+                }
 
                 try
                 {
                     await Task.Delay(TimeSpan.FromMinutes(1), _cts.Token);
                 }
-                catch (Exception) { }
+                catch (Exception)
+                {
+                    // ignored
+                }
             }
         }
 
         public async Task StopAsync(CancellationToken cancellationToken)
         {
-            _cts.Cancel();
+            await _cts.CancelAsync();
 
             await _balanceBatcher.StopAsync();
             await _orderBatcher.StopAsync();
@@ -164,7 +169,6 @@ namespace CryptoManager.Net.Websockets
             {
                 _logger.LogError(ex, "Websocket client unhandled exception during processing");
                 await SendResponseAsync(connection.Connection, null, false, "Unknown error");
-                return;
             }
             finally
             {
@@ -244,7 +248,7 @@ namespace CryptoManager.Net.Websockets
 
                 connection.UserId = userId;
 
-                using var dbContext = _dbContextFactory.CreateDbContext();
+                await using var dbContext = await _dbContextFactory.CreateDbContextAsync();
                 var apiKeys = await dbContext.UserApiKeys.Where(x => x.UserId == userId && !x.Invalid).ToListAsync();
                 var auths = apiKeys.Select(x => new UserExchangeAuthentication
                 {
@@ -269,7 +273,7 @@ namespace CryptoManager.Net.Websockets
                         _cts.Token);
 
                     var invalidKeys = subResult.Where(x => !x.Success && (x.Error!.ErrorType == ErrorType.Unauthorized || x.Error!.ErrorType == ErrorType.InvalidParameter)).Select(x => x.Exchange).ToList();
-                    using var keyContext = _dbContextFactory.CreateDbContext();
+                    await using var keyContext = await _dbContextFactory.CreateDbContextAsync();
                     var invalidDbKeys = await keyContext.UserApiKeys.Where(x => x.UserId == userId && invalidKeys.Contains(x.Exchange)).ToListAsync();
 
                     foreach (var key in invalidDbKeys)
@@ -297,46 +301,48 @@ namespace CryptoManager.Net.Websockets
                 return;
             }
 
-            if (message.Action == MessageAction.Unsubscribe)
+            switch (message.Action)
             {
-                // Unsub existing subscription
-                if (message.Topic == SubscriptionTopic.Ticker)
+                case MessageAction.Unsubscribe:
                 {
-                    await _tickerSubscriptionService.UnsubscribeAsync(connection.Id, message.SymbolId);
-                }
-                else if (message.Topic == SubscriptionTopic.Trade)
-                {
-                    await _tradeSubscriptionService.UnsubscribeAsync(connection.Id, message.SymbolId);
-                }
-                else if (message.Topic == SubscriptionTopic.OrderBook)
-                {
-                    await _orderBookSubscriptionService.UnsubscribeAsync(connection.Id, message.SymbolId);
-                }
-                else
-                {
-                    await SendResponseAsync(connection.Connection, message.Id, false, "Unknown subscription topic");
-                    return;
-                }
+                    // Unsub existing subscription
+                    if (message.Topic == SubscriptionTopic.Ticker)
+                    {
+                        await _tickerSubscriptionService.UnsubscribeAsync(connection.Id, message.SymbolId);
+                    }
+                    else if (message.Topic == SubscriptionTopic.Trade)
+                    {
+                        await _tradeSubscriptionService.UnsubscribeAsync(connection.Id, message.SymbolId);
+                    }
+                    else if (message.Topic == SubscriptionTopic.OrderBook)
+                    {
+                        await _orderBookSubscriptionService.UnsubscribeAsync(connection.Id, message.SymbolId);
+                    }
+                    else
+                    {
+                        await SendResponseAsync(connection.Connection, message.Id, false, "Unknown subscription topic");
+                        return;
+                    }
 
-                await SendResponseAsync(connection.Connection, message.Id, true);
-            }
-            else if (message.Action == MessageAction.Subscribe)
-            {
+                    await SendResponseAsync(connection.Connection, message.Id, true);
+                    break;
+                }
                 // New subscription
-                if (message.Topic == SubscriptionTopic.Trade)
+                case MessageAction.Subscribe when message.Topic == SubscriptionTopic.Trade:
                 {
                     var subResult = await _tradeSubscriptionService.SubscribeAsync(connection.Id, message.SymbolId, update => SendDataUpdate(connection.Connection, message.Id, update.Data.Select(x => new ApiTrade
-                    {
-                        Price = x.Price,
-                        Quantity = x.Quantity,
-                        Side = x.Side,
-                        Timestamp = x.Timestamp
-                    })),
+                        {
+                            Price = x.Price,
+                            Quantity = x.Quantity,
+                            Side = x.Side,
+                            Timestamp = x.Timestamp
+                        })),
                         update => SendStatusUpdate(connection.Connection, message.Id, update.Status),
-                         _cts.Token);
+                        _cts.Token);
                     await SendResponseAsync(connection.Connection, message.Id, subResult.Success, subResult.Success ? null : subResult.Error!.ToString());
+                    break;
                 }
-                else if (message.Topic == SubscriptionTopic.Ticker)
+                case MessageAction.Subscribe when message.Topic == SubscriptionTopic.Ticker:
                 {
                     var subResult = await _tickerSubscriptionService.SubscribeAsync(connection.Id, message.SymbolId,
                         x => SendDataUpdate(connection.Connection, message.Id, new ApiTicker
@@ -352,18 +358,24 @@ namespace CryptoManager.Net.Websockets
                         update => SendStatusUpdate(connection.Connection, message.Id, update.Status),
                         _cts.Token);
                     await SendResponseAsync(connection.Connection, message.Id, subResult.Success, subResult.Success ? null : subResult.Error!.ToString());
+                    break;
                 }
-                else if (message.Topic == SubscriptionTopic.OrderBook)
+                case MessageAction.Subscribe:
                 {
-                    var subResult = await _orderBookSubscriptionService.SubscribeAsync(connection.Id, message.SymbolId,
-                        update => SendDataUpdate(connection.Connection, message.Id, new ApiBook
-                        {
-                            Asks = update.Data.Asks,
-                            Bids = update.Data.Bids
-                        }),
-                        update => SendStatusUpdate(connection.Connection, message.Id, update.Status),
-                        _cts.Token);
-                    await SendResponseAsync(connection.Connection, message.Id, subResult.Success, subResult.Success ? null : subResult.Error!.ToString());
+                    if (message.Topic == SubscriptionTopic.OrderBook)
+                    {
+                        var subResult = await _orderBookSubscriptionService.SubscribeAsync(connection.Id, message.SymbolId,
+                            update => SendDataUpdate(connection.Connection, message.Id, new ApiBook
+                            {
+                                Asks = update.Data.Asks,
+                                Bids = update.Data.Bids
+                            }),
+                            update => SendStatusUpdate(connection.Connection, message.Id, update.Status),
+                            _cts.Token);
+                        await SendResponseAsync(connection.Connection, message.Id, subResult.Success, subResult.Success ? null : subResult.Error!.ToString());
+                    }
+
+                    break;
                 }
             }
         }
@@ -451,7 +463,7 @@ namespace CryptoManager.Net.Websockets
 
         private async Task SaveBalancesAsync(Dictionary<string, UserBalance> dictionary)
         {
-            var context = _dbContextFactory.CreateDbContext();
+            var context = await _dbContextFactory.CreateDbContextAsync();
 
             // Read the balance from the update from the database to check if they're actually changed
             var readList = dictionary.Values.Select(x => new UserBalance { Id = x.Id }).ToList();
@@ -488,7 +500,7 @@ namespace CryptoManager.Net.Websockets
         private async Task SaveOrdersAsync(Dictionary<string, UserOrder> dictionary)
         {
             _logger.LogDebug("Saving batch of {BatchCount} orders", dictionary.Count);
-            var context = _dbContextFactory.CreateDbContext();
+            var context = await _dbContextFactory.CreateDbContextAsync();
             var existingOrders = await context.UserOrders.Where(x => dictionary.Keys.Contains(x.Id)).ToListAsync();
 
             foreach (var order in dictionary)
@@ -544,7 +556,7 @@ namespace CryptoManager.Net.Websockets
         private async Task SaveUserTradesAsync(Dictionary<string, UserTrade> dictionary)
         {
             _logger.LogDebug("Saving batch of {BatchCount} user trades", dictionary.Count);
-            var context = _dbContextFactory.CreateDbContext();
+            var context = await _dbContextFactory.CreateDbContextAsync();
             try
             {
                 await context.BulkInsertOrUpdateAsync(dictionary.Values.ToList(), new BulkConfig { WithHoldlock = false });

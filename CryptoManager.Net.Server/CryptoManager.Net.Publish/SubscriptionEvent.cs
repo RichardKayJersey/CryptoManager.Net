@@ -1,14 +1,9 @@
 ﻿namespace CryptoManager.Net.Data
 {
-    public class SubscriptionEvent
+    public class SubscriptionEvent(StreamStatus status)
     {
         public string? Exchange { get; set; }
-        public StreamStatus Status { get; set; }
-
-        public SubscriptionEvent(StreamStatus status)
-        {
-            Status = status;
-        }
+        public StreamStatus Status { get; set; } = status;
     }
 
     public enum StreamStatus

@@ -6,7 +6,6 @@ using CryptoExchange.Net.Objects.Sockets;
 using CryptoExchange.Net.SharedApis;
 using CryptoManager.Net.Data;
 using CryptoManager.Net.Models;
-using CryptoManager.Net.Publish;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
@@ -47,8 +46,10 @@ namespace CryptoManager.Net.Publisher.Tickers
 
         private async Task PublishTickers(Dictionary<string, Ticker> dictionary)
         {
-            var exchangeData = new PublishItem<Ticker>();
-            exchangeData.Data = dictionary.Values;
+            var exchangeData = new PublishItem<Ticker>
+            {
+                Data = dictionary.Values
+            };
             await _publishOutput.PublishAsync(exchangeData);
         }
 
@@ -62,7 +63,7 @@ namespace CryptoManager.Net.Publisher.Tickers
 
             // Init Symbol Cache
             _ = PollSymbolsAsync();
-            await _symbolsInitialSetEvent.WaitAsync();
+            await _symbolsInitialSetEvent.WaitAsync(ct: ct);
 
             // Subscribe websocket which exchange support this
             var subscribedExchanges = await SubscribeTickersAsync(_stoppingToken);
@@ -102,7 +103,7 @@ namespace CryptoManager.Net.Publisher.Tickers
             // Poll symbols on interval so we know which ones are no longer support
             while (!_stoppingToken.IsCancellationRequested)
             {
-                var results = await _restClient.GetSpotSymbolsAsync(new GetSymbolsRequest(), _enabledExchanges);
+                var results = await _restClient.GetSpotSymbolsAsync(new GetSymbolsRequest(), _enabledExchanges, _stoppingToken);
                 foreach (var result in results.Where(x => x.Success))
                     _symbols[result.Exchange] = result.Data;
 
@@ -139,7 +140,7 @@ namespace CryptoManager.Net.Publisher.Tickers
                 if (!_symbols!.TryGetValue(tickerClient.Exchange, out var exchangeSymbols))
                     continue;
 
-                var offset = 0;
+                const int offset = 0;
                 var perPage = tickerClient.SubscribeTickerOptions.MaxSymbolCount ?? exchangeSymbols.Length;
 
                 var pages = Math.Ceiling(exchangeSymbols.Length / (double)perPage);
@@ -175,10 +176,15 @@ namespace CryptoManager.Net.Publisher.Tickers
         {
             subscription.SubscriptionStatusChanged += newStatus =>
             {
-                if (newStatus == SubscriptionStatus.Subscribed)
-                    _logger.LogInformation("Subscription {Topic} restored to subscribed state", topic);
-                else if (newStatus == SubscriptionStatus.Pending)
-                    _logger.LogWarning("Subscription {Topic} interrupted", topic);
+                switch (newStatus)
+                {
+                    case SubscriptionStatus.Subscribed:
+                        _logger.LogInformation("Subscription {Topic} restored to subscribed state", topic);
+                        break;
+                    case SubscriptionStatus.Pending:
+                        _logger.LogWarning("Subscription {Topic} interrupted", topic);
+                        break;
+                }
             };
             subscription.Exception += ex => _logger.LogError(ex, "Subscription {Topic} exception", topic);
         }
@@ -195,8 +201,7 @@ namespace CryptoManager.Net.Publisher.Tickers
             AttachEventHandler(subResult.Data, $"{tickerClient.Exchange}.TickerSet.{setNumber}");
             subResult.Data.ResubscribingFailed += async (x) =>
             {
-                if (x.ErrorType == ErrorType.UnknownSymbol
-                || x.ErrorType == ErrorType.InvalidParameter)
+                if (x.ErrorType is ErrorType.UnknownSymbol or ErrorType.InvalidParameter)
                 {
                     // This probably means the symbol is no longer online
                     // Unsubscribe and resub with the symbols which are correct 
@@ -282,7 +287,7 @@ namespace CryptoManager.Net.Publisher.Tickers
             }
         }
 
-        private Ticker ParseTicker(string exchange, SharedSpotTicker ticker, SharedTickerType tickerType)
+        private static Ticker ParseTicker(string exchange, SharedSpotTicker ticker, SharedTickerType tickerType)
         {
             return new Ticker
             {

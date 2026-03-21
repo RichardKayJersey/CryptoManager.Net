@@ -8,28 +8,21 @@ using System.Collections.Concurrent;
 
 namespace CryptoManager.Net.Subscriptions.Trades
 {
-    public class TradeSubscriptionService
+    public class TradeSubscriptionService(
+        ILogger<TradeSubscriptionService> logger,
+        IExchangeSocketClient socketClient)
     {
-        private readonly ILogger _logger;
-        private readonly IExchangeSocketClient _socketClient;
+        private readonly ILogger _logger = logger;
 
-        private readonly ConcurrentDictionary<string, SemaphoreSlim> _symbolSemaphores = new ConcurrentDictionary<string, SemaphoreSlim>();
+        private readonly ConcurrentDictionary<string, SemaphoreSlim> _symbolSemaphores = new();
 
         // ConnectionId => Subscriptions
-        private ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>> _connectionSubscriptions = new ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>>();
+        private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>> _connectionSubscriptions = new ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>>();
         // TopicKey => UpdateSubscriptions
-        private ConcurrentDictionary<string, TradeUpdateSubscription> _updateSubscriptions = new ConcurrentDictionary<string, TradeUpdateSubscription>();
+        private readonly ConcurrentDictionary<string, TradeUpdateSubscription> _updateSubscriptions = new();
 
         public int ConnectionCount => _connectionSubscriptions.Count(x => x.Value.Count > 0);
         public int SubscriptionCount => _connectionSubscriptions.Sum(x => x.Value.Count);
-
-        public TradeSubscriptionService(
-            ILogger<TradeSubscriptionService> logger,
-            IExchangeSocketClient socketClient)
-        {
-            _logger = logger;
-            _socketClient = socketClient;
-        }
 
         public async Task<CallResult> SubscribeAsync(
             string connectionId,
@@ -39,12 +32,12 @@ namespace CryptoManager.Net.Subscriptions.Trades
             CancellationToken ct)
         {
             var symbolData = symbolId.Split("-");
-            var client = _socketClient.GetTradeClient(TradingMode.Spot, symbolData[0]);
+            var client = socketClient.GetTradeClient(TradingMode.Spot, symbolData[0]);
             if (client == null)
                 return new CallResult(ArgumentError.Invalid(symbolId, $"No Trade subscription client available for {symbolData[0]}"));
 
             var semaphore = _symbolSemaphores.GetOrAdd(symbolId, x => new SemaphoreSlim(1, 1));
-            await semaphore.WaitAsync();
+            await semaphore.WaitAsync(ct);
             try
             {
                 if (!_connectionSubscriptions.TryGetValue(connectionId, out var connectionSubs))
@@ -70,7 +63,7 @@ namespace CryptoManager.Net.Subscriptions.Trades
                 }
 
                 _logger.LogInformation("Subscribing to Trade updates for {Symbol}", symbolId);
-                var subscription = await client.SubscribeToTradeUpdatesAsync(new SubscribeTradeRequest(new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2])), update => ProcessUpdate(symbolId, update));
+                var subscription = await client.SubscribeToTradeUpdatesAsync(new SubscribeTradeRequest(new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2])), update => ProcessUpdate(symbolId, update), ct);
                 if (!subscription)
                 {
                     _logger.LogWarning("Failed to subscribe Trade for {Symbol}: {Error}", symbolId, subscription.Error!.ToString());

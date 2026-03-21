@@ -1,19 +1,19 @@
 ﻿using CryptoClients.Net.Interfaces;
-using CryptoExchange.Net.Objects.Sockets;
 using CryptoExchange.Net.SharedApis;
 using CryptoExchange.Net.Trackers.UserData.Objects;
 using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net.Subscriptions.User
 {
-    public class UserUpdateSubscription
+    public class UserUpdateSubscription(int userId, IExchangeSocketClient client, UserCallbacks callbacks, CancellationTokenSource cts)
     {
-        private readonly Lock _lock = new Lock();
-        private List<UserCallbacks> _callbacks;
+        private readonly Lock _lock = new();
+        private readonly List<UserCallbacks> _callbacks = [callbacks];
 
-        public int UserId { get; set; }
-        public IExchangeSocketClient SocketClient { get; set; }
-        public CancellationTokenSource Cts { get; set; }
+        public int UserId { get; set; } = userId;
+        public IExchangeSocketClient SocketClient { get; set; } = client;
+        public CancellationTokenSource Cts { get; set; } = cts;
+
         public List<string> ConnectionsIds
         {
             get
@@ -31,14 +31,6 @@ namespace CryptoManager.Net.Subscriptions.User
             }
         }
 
-
-        public UserUpdateSubscription(int userId, IExchangeSocketClient client, UserCallbacks callbacks, CancellationTokenSource cts)
-        {
-            UserId = userId;
-            SocketClient = client;
-            Cts = cts;
-            _callbacks = [callbacks];
-        }
 
         public void AddCallback(UserCallbacks callback)
         {
@@ -93,25 +85,17 @@ namespace CryptoManager.Net.Subscriptions.User
         }
     }
 
-    public class UserCallbacks
+    public class UserCallbacks(
+        string connectionId,
+        Action<UserDataUpdate<SharedBalance[]>> balanceCallback,
+        Action<UserDataUpdate<SharedSpotOrder[]>> orderCallback,
+        Action<UserDataUpdate<SharedUserTrade[]>> userTradeCallback,
+        Action<SubscriptionEvent> statusCallback)
     {
-        public string ConnectionId { get; set; } = string.Empty;
-        public Action<UserDataUpdate<SharedBalance[]>> BalanceCallback { get; set; }
-        public Action<UserDataUpdate<SharedSpotOrder[]>> OrderCallback { get; set; }
-        public Action<UserDataUpdate<SharedUserTrade[]>> UserTradeCallback { get; set; }
-        public Action<SubscriptionEvent> StatusCallback { get; set; }
-
-        public UserCallbacks(string connectionId,
-            Action<UserDataUpdate<SharedBalance[]>> balanceCallback,
-            Action<UserDataUpdate<SharedSpotOrder[]>> orderCallback,
-            Action<UserDataUpdate<SharedUserTrade[]>> userTradeCallback,
-            Action<SubscriptionEvent> statusCallback)
-        {
-            ConnectionId = connectionId;
-            BalanceCallback = balanceCallback;
-            OrderCallback = orderCallback;
-            UserTradeCallback = userTradeCallback;
-            StatusCallback = statusCallback;
-        }
+        public string ConnectionId { get; set; } = connectionId;
+        public Action<UserDataUpdate<SharedBalance[]>> BalanceCallback { get; set; } = balanceCallback;
+        public Action<UserDataUpdate<SharedSpotOrder[]>> OrderCallback { get; set; } = orderCallback;
+        public Action<UserDataUpdate<SharedUserTrade[]>> UserTradeCallback { get; set; } = userTradeCallback;
+        public Action<SubscriptionEvent> StatusCallback { get; set; } = statusCallback;
     }
 }

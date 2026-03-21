@@ -1,23 +1,16 @@
 ﻿using CryptoManager.Net.Models;
-using CryptoManager.Net.Publish;
 using System.Threading.Channels;
+using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net.Processor.FiatPrices
 {
-    public class ChannelFiatPriceProcessInput : IProcessInput<FiatPrice>
+    public class ChannelFiatPriceProcessInput(ChannelReader<PublishItem<FiatPrice>> channelWriter) : IProcessInput<FiatPrice>
     {
-        private readonly ChannelReader<PublishItem<FiatPrice>> _channelWriter;
-
-        public ChannelFiatPriceProcessInput(ChannelReader<PublishItem<FiatPrice>> channelWriter)
-        {
-            _channelWriter = channelWriter;
-        }
-
         public async Task<PublishItem<FiatPrice>?> ReadAsync(CancellationToken ct)
         {
             try
             {
-                return await _channelWriter.ReadAsync(ct);
+                return await channelWriter.ReadAsync(ct);
             }
             catch (OperationCanceledException) { return null; }
         }

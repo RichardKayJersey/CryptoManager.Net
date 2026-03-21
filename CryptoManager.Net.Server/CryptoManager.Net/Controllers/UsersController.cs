@@ -1,8 +1,8 @@
 ﻿using CryptoExchange.Net.Objects.Errors;
-using CryptoManager.Net.ApiModels.Requests;
 using CryptoManager.Net.Auth;
 using CryptoManager.Net.Database;
 using CryptoManager.Net.Database.Models;
+using CryptoManager.Net.Models.Requests;
 using CryptoManager.Net.Models.Response;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -155,9 +155,8 @@ namespace CryptoManager.Net.Controllers
                 _logger.LogDebug("Register failed for {Email}, user already exists", request.Email);
                 return ApiResult<ApiUser>.Error(ErrorType.Unknown, null, "User with email already exists");
             }
-
-#warning there should probably be an email verification
-
+            
+            ////ToDo there should probably be an email verification
             user = new User
             {
                 Email = request.Email,

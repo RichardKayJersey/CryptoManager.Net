@@ -1,36 +1,25 @@
 ﻿using CryptoClients.Net.Interfaces;
 using CryptoExchange.Net.SharedApis;
 using CryptoManager.Net.Models;
-using CryptoManager.Net.Publish;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
+using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net.Publisher.Symbols
 {
-    public class SymbolPublishService : IBackgroundService
+    public class SymbolPublishService(
+        ILogger<SymbolPublishService> logger,
+        IConfiguration configuration,
+        IExchangeRestClient restClient,
+        IPublishOutput<Symbol> publishOutput)
+        : IBackgroundService
     {
-        private CancellationToken _stoppingToken = default;
-        private readonly ILogger _logger;
-        private readonly IExchangeRestClient _restClient;
-        private readonly IPublishOutput<Symbol> _publishOutput;
-        private readonly int _pollInterval;
+        private CancellationToken _stoppingToken;
+        private readonly ILogger _logger = logger;
+        private readonly int _pollInterval = configuration.GetValue<int?>("SymbolsPollInterval") ?? 1;
 
-        private readonly string[]? _enabledExchanges;
-
-        public SymbolPublishService(
-            ILogger<SymbolPublishService> logger,
-            IConfiguration configuration,
-            IExchangeRestClient restClient,
-            IPublishOutput<Symbol> publishOutput)
-        {
-            _logger = logger;
-            _restClient = restClient;
-            _publishOutput = publishOutput;
-
-            _pollInterval = configuration.GetValue<int?>("SymbolsPollInterval") ?? 1;
-            _enabledExchanges = configuration.GetValue<string?>("EnabledExchanges")?.Split(";");
-        }
+        private readonly string[]? _enabledExchanges = configuration.GetValue<string?>("EnabledExchanges")?.Split(";");
 
         public async Task ExecuteAsync(CancellationToken ct)
         {
@@ -55,7 +44,7 @@ namespace CryptoManager.Net.Publisher.Symbols
 
         private async Task ProcessAsync()
         {
-            var symbolsTasks = _restClient.GetSpotSymbolsAsync(new GetSymbolsRequest(), _enabledExchanges, _stoppingToken);
+            var symbolsTasks = restClient.GetSpotSymbolsAsync(new GetSymbolsRequest(), _enabledExchanges, _stoppingToken);
             await Task.WhenAll(symbolsTasks);
 
             foreach (var result in symbolsTasks.Result)
@@ -89,7 +78,7 @@ namespace CryptoManager.Net.Publisher.Symbols
                 }
 
                 exchangeData.Data = data;
-                await _publishOutput.PublishAsync(exchangeData);
+                await publishOutput.PublishAsync(exchangeData);
             }
         }
     }

@@ -1,4 +1,4 @@
-﻿using CryptoManager.Net.Publish;
+﻿using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net
 {

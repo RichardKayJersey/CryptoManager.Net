@@ -2,16 +2,9 @@
 
 namespace CryptoManager.Net.Subscriptions.Tickers
 {
-    internal class TickerUpdateSubscription
+    internal class TickerUpdateSubscription(int subscriptionCount, UpdateSubscription updateSubscription)
     {
-        public int SubscriptionCount { get; set; }
-        public UpdateSubscription UpdateSubscription { get; set; }
-
-        public TickerUpdateSubscription(int subscriptionCount, UpdateSubscription updateSubscription)
-        {
-            SubscriptionCount = subscriptionCount;
-            UpdateSubscription = updateSubscription;
-        }
-
+        public int SubscriptionCount { get; set; } = subscriptionCount;
+        public UpdateSubscription UpdateSubscription { get; set; } = updateSubscription;
     }
 }

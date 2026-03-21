@@ -8,28 +8,21 @@ using System.Collections.Concurrent;
 
 namespace CryptoManager.Net.Subscriptions.Tickers
 {
-    public class TickerSubscriptionService
+    public class TickerSubscriptionService(
+        ILogger<TickerSubscriptionService> logger,
+        IExchangeSocketClient socketClient)
     {
-        private readonly ILogger _logger;
-        private readonly IExchangeSocketClient _socketClient;
+        private readonly ILogger _logger = logger;
 
-        private readonly ConcurrentDictionary<string, SemaphoreSlim> _symbolSemaphores = new ConcurrentDictionary<string, SemaphoreSlim>();
+        private readonly ConcurrentDictionary<string, SemaphoreSlim> _symbolSemaphores = new();
 
         // ConnectionId => Subscriptions
-        private ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>> _connectionSubscriptions = new ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>>();
+        private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>> _connectionSubscriptions = new ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>>();
         // TopicKey => UpdateSubscriptions
-        private ConcurrentDictionary<string, TickerUpdateSubscription> _updateSubscriptions = new ConcurrentDictionary<string, TickerUpdateSubscription>();
+        private readonly ConcurrentDictionary<string, TickerUpdateSubscription> _updateSubscriptions = new();
 
         public int ConnectionCount => _connectionSubscriptions.Count(x => x.Value.Count > 0);
         public int SubscriptionCount => _connectionSubscriptions.Sum(x => x.Value.Count);
-
-        public TickerSubscriptionService(
-            ILogger<TickerSubscriptionService> logger,
-            IExchangeSocketClient socketClient)
-        {
-            _logger = logger;
-            _socketClient = socketClient;
-        }
 
         public async Task<CallResult> SubscribeAsync(
             string connectionId,
@@ -39,13 +32,13 @@ namespace CryptoManager.Net.Subscriptions.Tickers
             CancellationToken ct)
         {
             var symbolData = symbolId.Split("-");
-            var client = _socketClient.GetTickerClient(TradingMode.Spot, symbolData[0]);
+            var client = socketClient.GetTickerClient(TradingMode.Spot, symbolData[0]);
             if (client == null)
                 return new CallResult(ArgumentError.Invalid(symbolId, $"No Ticker subscription client available for {symbolData[0]}"));
 
             // Could be improved if semaphore is released earlier and a new semaphore is acquired only for a specific symbol
             var semaphore = _symbolSemaphores.GetOrAdd(symbolId, x => new SemaphoreSlim(1, 1));
-            await semaphore.WaitAsync();
+            await semaphore.WaitAsync(ct);
             try
             {
                 if (!_connectionSubscriptions.TryGetValue(connectionId, out var connectionSubs))
@@ -71,7 +64,7 @@ namespace CryptoManager.Net.Subscriptions.Tickers
                 }
 
                 _logger.LogInformation("Subscribing to Ticker updates for {Symbol}", symbolId);
-                var subscription = await client.SubscribeToTickerUpdatesAsync(new SubscribeTickerRequest(new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2])), update => ProcessUpdate(symbolId, update));
+                var subscription = await client.SubscribeToTickerUpdatesAsync(new SubscribeTickerRequest(new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2])), update => ProcessUpdate(symbolId, update), ct);
                 if (!subscription)
                 {
                     _logger.LogWarning("Failed to subscribe Tickers for {Symbol}: {Error}", symbolId, subscription.Error!.ToString());

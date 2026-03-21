@@ -2,15 +2,9 @@
 
 namespace CryptoManager.Net.Subscriptions.Trades
 {
-    internal class TradeUpdateSubscription
+    internal class TradeUpdateSubscription(int subscriptionCount, UpdateSubscription updateSubscription)
     {
-        public int SubscriptionCount { get; set; }
-        public UpdateSubscription UpdateSubscription { get; set; }
-
-        public TradeUpdateSubscription(int subscriptionCount, UpdateSubscription updateSubscription)
-        {
-            SubscriptionCount = subscriptionCount;
-            UpdateSubscription = updateSubscription;
-        }
+        public int SubscriptionCount { get; set; } = subscriptionCount;
+        public UpdateSubscription UpdateSubscription { get; set; } = updateSubscription;
     }
 }

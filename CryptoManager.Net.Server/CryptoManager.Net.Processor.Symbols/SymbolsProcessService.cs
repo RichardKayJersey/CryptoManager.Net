@@ -1,7 +1,7 @@
-﻿using CryptoManager.Net.Database;
+﻿using CryptoManager.Net.Data;
+using CryptoManager.Net.Database;
 using CryptoManager.Net.Database.Models;
 using CryptoManager.Net.Models;
-using CryptoManager.Net.Publish;
 using EFCore.BulkExtensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -44,7 +44,7 @@ namespace CryptoManager.Net.Processor.Symbols
         {
             await using var context = await dbContextFactory.CreateDbContextAsync(_stoppingToken);
 
-            // Get the names of all symbols for the exchange currently in the DB so we know which ones are no longer returned
+            // Get the names of all symbols for the exchange currently in the DB, so we know which ones are no longer returned
             var exchangeSymbols = await context.Symbols.Where(x => x.Exchange == update.Exchange && x.DeleteTime == null).Select(x => x.Id).ToHashSetAsync();
 
             var symbols = new List<ExchangeSymbol>();

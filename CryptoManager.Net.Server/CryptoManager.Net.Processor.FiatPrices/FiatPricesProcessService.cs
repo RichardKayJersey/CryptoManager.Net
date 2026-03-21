@@ -1,27 +1,19 @@
-﻿using CryptoManager.Net.Database;
-using CryptoManager.Net.Publish;
+﻿using CryptoManager.Net.Data;
+using CryptoManager.Net.Database;
 using EFCore.BulkExtensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace CryptoManager.Net.Processor.FiatPrices
 {
-    public class FiatPricesProcessService : IBackgroundService
+    public class FiatPricesProcessService(
+        ILogger<FiatPricesProcessService> logger,
+        IProcessInput<Models.FiatPrice> publishOutput,
+        IDbContextFactory<TrackerContext> dbContextFactory)
+        : IBackgroundService
     {
         private CancellationToken _stoppingToken = default;
-        private readonly ILogger _logger;
-        private readonly IProcessInput<Models.FiatPrice> _processInput;
-        private readonly IDbContextFactory<TrackerContext> _dbContextFactory;
-
-        public FiatPricesProcessService(
-            ILogger<FiatPricesProcessService> logger,
-            IProcessInput<Models.FiatPrice> publishOutput,
-            IDbContextFactory<TrackerContext> dbContextFactory)
-        {
-            _logger = logger;
-            _processInput = publishOutput;
-            _dbContextFactory = dbContextFactory;
-        }
+        private readonly ILogger _logger = logger;
 
         public async Task ExecuteAsync(CancellationToken ct)
         {
@@ -30,7 +22,7 @@ namespace CryptoManager.Net.Processor.FiatPrices
             _logger.LogDebug("Starting SymbolService");
             while (!_stoppingToken.IsCancellationRequested)
             {
-                var input = await _processInput.ReadAsync(ct);
+                var input = await publishOutput.ReadAsync(ct);
                 if (input != null)
                     await ProcessAsync(input);
             }
@@ -40,7 +32,7 @@ namespace CryptoManager.Net.Processor.FiatPrices
 
         private async Task ProcessAsync(PublishItem<Models.FiatPrice> update)
         {
-            var context = _dbContextFactory.CreateDbContext();
+            var context = await dbContextFactory.CreateDbContextAsync(_stoppingToken);
 
             var fiatPrices = new List<Database.Models.FiatPrice>();
             foreach (var item in update.Data)
@@ -57,7 +49,7 @@ namespace CryptoManager.Net.Processor.FiatPrices
 
             try
             {
-                await context.BulkInsertOrUpdateAsync(fiatPrices, new BulkConfig { WithHoldlock = false });
+                await context.BulkInsertOrUpdateAsync(fiatPrices, new BulkConfig { WithHoldlock = false }, cancellationToken: _stoppingToken);
             }
             catch (Exception ex)
             {

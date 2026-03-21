@@ -38,12 +38,21 @@ namespace CryptoManager.Net.Controllers
             if (!string.IsNullOrEmpty(exchange))
                 dbQuery = dbQuery.Where(x => x.Exchange == exchange);
 
-            if (!string.IsNullOrEmpty(baseAsset) && !string.IsNullOrEmpty(quoteAsset))
-                dbQuery = dbQuery.Where(x => x.SymbolId.EndsWith($"{baseAsset}-{quoteAsset}"));
-            else if (!string.IsNullOrEmpty(baseAsset))
-                dbQuery = dbQuery.Where(x => x.SymbolId.Contains($"-{baseAsset}-"));
-            else if (!string.IsNullOrEmpty(quoteAsset))
-                dbQuery = dbQuery.Where(x => x.SymbolId.EndsWith($"-{quoteAsset}"));
+            switch (string.IsNullOrEmpty(baseAsset))
+            {
+                case false when !string.IsNullOrEmpty(quoteAsset):
+                    dbQuery = dbQuery.Where(x => x.SymbolId.EndsWith($"{baseAsset}-{quoteAsset}"));
+                    break;
+                case false:
+                    dbQuery = dbQuery.Where(x => x.SymbolId.Contains($"-{baseAsset}-"));
+                    break;
+                default:
+                {
+                    if (!string.IsNullOrEmpty(quoteAsset))
+                        dbQuery = dbQuery.Where(x => x.SymbolId.EndsWith($"-{quoteAsset}"));
+                    break;
+                }
+            }
 
             if (string.IsNullOrEmpty(orderBy))
                 orderBy = nameof(ApiOrder.CreateTime);
@@ -164,10 +173,7 @@ namespace CryptoManager.Net.Controllers
                     price,
                     request.OrderType == SharedOrderType.LimitMaker ? null : request.TimeInForce));
 
-            if (!result)
-                return ApiResult.Error(result.Error!.ErrorType, result.Error.ErrorCode, result.Error.Message);
-
-            return ApiResult.Ok();
+            return !result ? ApiResult.Error(result.Error!.ErrorType, result.Error.ErrorCode, result.Error.Message) : ApiResult.Ok();
         }
 
         [HttpDelete("{id}")]
@@ -189,10 +195,7 @@ namespace CryptoManager.Net.Controllers
             var symbolData = order.SymbolId.Split("-");
             var sharedSymbol = new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2]);
             var result = await client.CancelSpotOrderAsync(symbolData[0], new CancelOrderRequest(sharedSymbol, order.OrderId));
-            if (!result)
-                return ApiResult.Error(result.Error!.ErrorType, result.Error!.ErrorCode, result.Error.Message);
-
-            return ApiResult.Ok();
+            return !result ? ApiResult.Error(result.Error!.ErrorType, result.Error!.ErrorCode, result.Error.Message) : ApiResult.Ok();
         }
 
         [HttpGet("{id}")]

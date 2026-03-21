@@ -76,8 +76,8 @@ public class ExchangesController(
         var projection = dbQuery.Select(x => new ExchangeProjection
         {
             Exchange = x.Key,
-            Symbols = x.Where(x => x.Enabled == true).Count(),
-            UsdVolume = x.Sum(x => x.UsdVolume ?? 0)
+            Symbols = x.Count(exchangeSymbol => exchangeSymbol.Enabled == true),
+            UsdVolume = x.Sum(exchangeSymbol => exchangeSymbol.UsdVolume ?? 0)
         });
 
         Expression<Func<ExchangeProjection, decimal?>> order = orderBy switch
@@ -111,8 +111,8 @@ public class ExchangesController(
         var stats = await dbQuery.Select(x => new ExchangeProjection
         {
             Exchange = x.Key,
-            Symbols = x.Where(x => x.Enabled == true).Count(),
-            UsdVolume = x.Sum(x => x.UsdVolume ?? 0)
+            Symbols = x.Count(exchangeSymbol => exchangeSymbol.Enabled == true),
+            UsdVolume = x.Sum(exchangeSymbol => exchangeSymbol.UsdVolume ?? 0)
         }).SingleOrDefaultAsync();
 
         if (stats == null)
@@ -134,11 +134,11 @@ public class ExchangesController(
     [ServerCache(Duration = 60)]
     public async Task<ApiResult<ApiExchangeFees>> GetExchangeFeesAsync(string symbolId, string exchange)
     {
-        var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && (exchange == null || x.Exchange == exchange)).ToListAsync();
+        var apiKeys = await DbContext.UserApiKeys.Where(x => x.UserId == UserId && !x.Invalid && x.Exchange == exchange).ToListAsync();
         if (!string.IsNullOrEmpty(exchange) && apiKeys.Count == 0)
             return ApiResult<ApiExchangeFees>.Error(ApiErrors.NoApiKeyConfigured);
 
-        var environments = apiKeys.ToDictionary(x => x.Exchange, x => (string?)x.Environment);
+        var environments = apiKeys.ToDictionary(x => x.Exchange, x => x.Environment);
         var credentials = apiKeys.ToDictionary(x => x.Exchange, x => new ApiCredentials(x.Key, x.Secret, x.Pass));
         var client = clientProvider.GetRestClient(UserId.ToString(), new ExchangeCredentials(credentials), environments);
 

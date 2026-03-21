@@ -145,7 +145,7 @@ namespace CryptoManager.Net.Subscriptions.User
                     _logger.LogDebug("Unsubscribed user subscription for user {UserId}, no listeners, closing connection", subscription.UserId);
                     await subscription.SocketClient.UnsubscribeAllAsync();
                     _subscriptions.Remove(userId, out _);
-                    subscription.Cts.Cancel();
+                    await subscription.Cts.CancelAsync();
                 }
                 else
                 {

@@ -3,13 +3,13 @@ using CryptoClients.Net.Interfaces;
 using CryptoExchange.Net.Objects;
 using CryptoExchange.Net.Objects.Errors;
 using CryptoExchange.Net.SharedApis;
-using CryptoManager.Net.ApiModels.Requests;
 using CryptoManager.Net.Database;
 using CryptoManager.Net.Database.Models;
 using CryptoManager.Net.Models.Response;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Net;
+using CryptoManager.Net.Models.Requests;
 
 namespace CryptoManager.Net.Controllers
 {

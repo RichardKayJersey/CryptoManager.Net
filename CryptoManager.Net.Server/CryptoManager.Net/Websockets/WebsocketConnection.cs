@@ -2,21 +2,13 @@
 
 namespace CryptoManager.Net.Websockets
 {
-    internal class WebsocketConnection
+    internal class WebsocketConnection(string id, WebSocket connection, TaskCompletionSource taskCompletionSource)
     {
-        public string Id { get; set; } = string.Empty;
+        public string Id { get; set; } = id;
         public Task? ProcessTask { get; set; }
-        public DateTime ConnectTime { get; set; }
-        public WebSocket Connection { get; set; }
-        public TaskCompletionSource TaskCompletionSource { get; set; }
+        public DateTime ConnectTime { get; set; } = DateTime.UtcNow;
+        public WebSocket Connection { get; set; } = connection;
+        public TaskCompletionSource TaskCompletionSource { get; set; } = taskCompletionSource;
         public int? UserId { get; set; }
-
-        public WebsocketConnection(string id, WebSocket connection, TaskCompletionSource taskCompletionSource)
-        {
-            Id = id;
-            ConnectTime = DateTime.UtcNow;
-            Connection = connection;
-            TaskCompletionSource = taskCompletionSource;
-        }
     }
 }

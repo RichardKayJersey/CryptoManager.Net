@@ -8,7 +8,6 @@ using CryptoManager.Net.Models;
 using CryptoManager.Net.Processor.FiatPrices;
 using CryptoManager.Net.Processor.Symbols;
 using CryptoManager.Net.Processor.Tickers;
-using CryptoManager.Net.Publish;
 using CryptoManager.Net.Publisher.FiatPrices;
 using CryptoManager.Net.Publisher.Symbols;
 using CryptoManager.Net.Publisher.Tickers;
@@ -20,6 +19,7 @@ using CryptoManager.Net.Subscriptions.User;
 using CryptoManager.Net.Websockets;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
+using CryptoManager.Net.Data;
 using CryptoManager.Net.Processor.AssetCalculation;
 
 var builder = WebApplication.CreateBuilder(args);

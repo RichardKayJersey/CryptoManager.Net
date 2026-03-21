@@ -1,6 +1,6 @@
 ﻿using System.Text.Json.Serialization;
 
-namespace CryptoManager.Net.ApiModels.Requests
+namespace CryptoManager.Net.Models.Requests
 {
     public class LoginRequest
     {

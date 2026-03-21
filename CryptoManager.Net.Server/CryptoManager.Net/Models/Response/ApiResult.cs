@@ -29,9 +29,9 @@ namespace CryptoManager.Net.Models.Response
         }
 
         public static ApiResult<T> Ok(T data) => new ApiResult<T>(true, data, []);
-        public static new ApiResult<T> Error(ErrorType type, string? code, string? message) => new ApiResult<T>(false, default, [new ApiError(type, code, message)]);
-        public static new ApiResult<T> Error(ApiError error) => new ApiResult<T>(false, default, [error]);
-        public static new ApiResult<T> Error(IEnumerable<ApiError> errors) => new ApiResult<T>(false, default, errors);
+        public new static ApiResult<T> Error(ErrorType type, string? code, string? message) => new ApiResult<T>(false, default, [new ApiError(type, code, message)]);
+        public new static ApiResult<T> Error(ApiError error) => new ApiResult<T>(false, default, [error]);
+        public new static ApiResult<T> Error(IEnumerable<ApiError> errors) => new ApiResult<T>(false, default, errors);
     }
 
     public class ApiResultPaged<T> : ApiResult<T>
@@ -48,22 +48,15 @@ namespace CryptoManager.Net.Models.Response
         }
 
         public static ApiResultPaged<T> Ok(int page, int pageSize, int total, T data) => new ApiResultPaged<T>(true, page, pageSize, total, data, []);
-        public static new ApiResultPaged<T> Error(ErrorType type, string? code, string? message) => new ApiResultPaged<T>(false, null, null, null, default, [new ApiError(type, code, message)]);
-        public static new ApiResultPaged<T> Error(ApiError error) => new ApiResultPaged<T>(false, null, null, null, default, [error]);
-        public static new ApiResultPaged<T> Error(IEnumerable<ApiError> errors) => new ApiResultPaged<T>(false, null, null, null, default, errors);
+        public new static ApiResultPaged<T> Error(ErrorType type, string? code, string? message) => new ApiResultPaged<T>(false, null, null, null, default, [new ApiError(type, code, message)]);
+        public new static ApiResultPaged<T> Error(ApiError error) => new ApiResultPaged<T>(false, null, null, null, default, [error]);
+        public new static ApiResultPaged<T> Error(IEnumerable<ApiError> errors) => new ApiResultPaged<T>(false, null, null, null, default, errors);
     }
 
-    public class ApiError
+    public class ApiError(ErrorType type, string? code, string? message)
     {
-        public string? Code { get; set; }
-        public string? Message { get; set; }
-        public ErrorType Type { get; set; }
-
-        public ApiError(ErrorType type, string? code, string? message)
-        {
-            Type = type;
-            Code = code;
-            Message = message;
-        }
+        public string? Code { get; set; } = code;
+        public string? Message { get; set; } = message;
+        public ErrorType Type { get; set; } = type;
     }
 }

@@ -1,17 +1,17 @@
 ﻿using CryptoClients.Net.Interfaces;
 using CryptoManager.Net.Models;
-using CryptoManager.Net.Publish;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
+using CryptoManager.Net.Data;
 
 namespace CryptoManager.Net.Publisher.FiatPrices
 {
     public class FiatPricePublishService : IBackgroundService
     {
-        private CancellationToken _stoppingToken = default;
+        private CancellationToken _stoppingToken;
         private readonly ILogger _logger;
         private readonly IPublishOutput<FiatPrice> _publishOutput;
         private readonly HttpClient _httpClient;
@@ -64,7 +64,7 @@ namespace CryptoManager.Net.Publisher.FiatPrices
                     $"app_id={_appId}" +
                     "&base=USD" +
                     "&prettyprint=false" +
-                    "&show_alternative=false");
+                    "&show_alternative=false", cancellationToken: _stoppingToken);
             }
             catch (Exception ex)
             {

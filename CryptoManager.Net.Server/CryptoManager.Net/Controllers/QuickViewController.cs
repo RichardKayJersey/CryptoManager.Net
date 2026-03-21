@@ -13,7 +13,7 @@ namespace CryptoManager.Net.Controllers
         : ApiController(dbContext)
     {
         private readonly ILogger _logger = logger;
-        private int _maxSymbols = config.GetValue<int?>("MaxQuickViewSymbols") ?? 8;
+        private readonly int _maxSymbols = config.GetValue<int?>("MaxQuickViewSymbols") ?? 8;
 
         [HttpGet]
         public async Task<ApiResult<IEnumerable<string>>> ListAsync()

@@ -1,6 +1,6 @@
-﻿using CryptoManager.Net.Database;
+﻿using CryptoManager.Net.Data;
+using CryptoManager.Net.Database;
 using CryptoManager.Net.Database.Models;
-using CryptoManager.Net.Publish;
 using EFCore.BulkExtensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -17,7 +17,11 @@ namespace CryptoManager.Net.Analyzers
             while (!ct.IsCancellationRequested)
             {
                 await ProcessAsync(ct);
-                try { await Task.Delay(5000, ct); } catch { }
+                try { await Task.Delay(5000, ct); }
+                catch
+                {
+                    // ignored
+                }
             }
         }
 

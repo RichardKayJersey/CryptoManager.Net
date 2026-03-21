@@ -3,34 +3,26 @@ using CryptoExchange.Net.Objects;
 using CryptoExchange.Net.Objects.Sockets;
 using CryptoExchange.Net.SharedApis;
 using CryptoManager.Net.Data;
-using CryptoManager.Net.Subscriptions.Trades;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 
 namespace CryptoManager.Net.Subscriptions.OrderBook
 {
-    public class OrderBookSubscriptionService
+    public class OrderBookSubscriptionService(
+        ILogger<OrderBookSubscriptionService> logger,
+        IExchangeOrderBookFactory factory)
     {
-        private readonly ILogger _logger;
-        private readonly IExchangeOrderBookFactory _factory;
+        private readonly ILogger _logger = logger;
 
         private readonly ConcurrentDictionary<string, SemaphoreSlim> _symbolSemaphores = new ConcurrentDictionary<string, SemaphoreSlim>();
 
         // ConnectionId => Subscriptions
-        private ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>> _connectionSubscriptions = new ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>>();
+        private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>> _connectionSubscriptions = new ConcurrentDictionary<string, ConcurrentDictionary<string, ConnectionSubscription>>();
         // TopicKey => UpdateSubscriptions
-        private ConcurrentDictionary<string, OrderBookUpdateSubscription> _updateSubscriptions = new ConcurrentDictionary<string, OrderBookUpdateSubscription>();
+        private readonly ConcurrentDictionary<string, OrderBookUpdateSubscription> _updateSubscriptions = new ConcurrentDictionary<string, OrderBookUpdateSubscription>();
 
         public int ConnectionCount => _connectionSubscriptions.Count(x => x.Value.Count > 0);
         public int SubscriptionCount => _connectionSubscriptions.Sum(x => x.Value.Count);
-
-        public OrderBookSubscriptionService(
-            ILogger<OrderBookSubscriptionService> logger,
-            IExchangeOrderBookFactory factory)
-        {
-            _logger = logger;
-            _factory = factory;
-        }
 
         public async Task<CallResult> SubscribeAsync(
             string connectionId,
@@ -40,12 +32,12 @@ namespace CryptoManager.Net.Subscriptions.OrderBook
             CancellationToken ct)
         {
             var symbolData = symbolId.Split("-");
-            var orderBook = _factory.Create(symbolData[0], new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2]), 10);
+            var orderBook = factory.Create(symbolData[0], new SharedSymbol(TradingMode.Spot, symbolData[1], symbolData[2]), 10);
             if (orderBook == null)
                 return new CallResult(ArgumentError.Invalid(symbolId, $"No Orderbook subscription client available for {symbolData[0]}"));
 
             var semaphore = _symbolSemaphores.GetOrAdd(symbolId, x => new SemaphoreSlim(1, 1));
-            await semaphore.WaitAsync();
+            await semaphore.WaitAsync(ct);
             try
             {
                 if (!_connectionSubscriptions.TryGetValue(connectionId, out var connectionSubs))
@@ -86,9 +78,9 @@ namespace CryptoManager.Net.Subscriptions.OrderBook
                         var sharedBook = new SharedOrderBook(snapshot.asks.Take(10).ToArray(), snapshot.bids.Take(10).ToArray());
                         ProcessUpdate(symbolId, new DataEvent<SharedOrderBook>(symbolData[0], sharedBook, DateTime.UtcNow, null).WithSymbol(symbolId));
 
-                        await Task.Delay(100);
+                        await Task.Delay(100, ct);
                     }
-                });
+                }, ct);
 
                 orderBook.OnStatusChange += (oldStatus, newStatus) => ProcessStatusUpdate(symbolId, oldStatus, newStatus, statusHandler);
                 _updateSubscriptions.TryAdd(symbolId, new OrderBookUpdateSubscription(1, processTask, orderBook));

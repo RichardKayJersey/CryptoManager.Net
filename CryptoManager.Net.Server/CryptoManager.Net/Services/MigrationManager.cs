@@ -4,24 +4,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CryptoManager.Net.Services
 {
-    public class MigrationManager : IHostedService
+    public class MigrationManager(
+        ILogger<MigrationManager> logger,
+        IDbContextFactory<TrackerContext> contextFactory)
+        : IHostedService
     {
-        private readonly IDbContextFactory<TrackerContext> _contextFactory;
-        private readonly ILogger _logger;
+        private readonly ILogger _logger = logger;
         // Should probably be a setting. Can be false if migrations are managed through a CI/CD pipeline
-        private bool _applyMigrations = true;
-
-        public MigrationManager(
-            ILogger<MigrationManager> logger,
-            IDbContextFactory<TrackerContext> contextFactory)
-        {
-            _logger = logger;
-            _contextFactory = contextFactory;
-        }
+        private readonly bool _applyMigrations = true;
 
         public async Task StartAsync(CancellationToken cancellationToken)
         {
-            await using var context = _contextFactory.CreateDbContext();
+            await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
 
             // Ensure the database exists, create it if it doesn't
             if (!await context.Database.CanConnectAsync(cancellationToken))
@@ -34,7 +28,7 @@ namespace CryptoManager.Net.Services
 
             _logger.LogInformation("Checking for migrations");
 
-            IEnumerable<string>? pending = null;
+            IEnumerable<string>? pending;
             try
             {
                 pending = await context.Database.GetPendingMigrationsAsync(cancellationToken);
@@ -45,10 +39,11 @@ namespace CryptoManager.Net.Services
                 throw;
             }
 
-            if (pending.Any())
+            var enumerable = pending as string[] ?? pending.ToArray();
+            if (enumerable.Any())
             {
                 _logger.LogInformation("Migrations pending:");
-                foreach (var migration in pending)
+                foreach (var migration in enumerable)
                     _logger.LogInformation(migration);
 
                 if (_applyMigrations)

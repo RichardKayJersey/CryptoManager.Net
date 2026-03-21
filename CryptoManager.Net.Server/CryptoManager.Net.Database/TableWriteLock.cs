@@ -1,4 +1,5 @@
-﻿namespace CryptoManager.Net.Database
+﻿
+namespace CryptoManager.Net.Database
 {
     /// <summary>
     /// Provides named semaphores for serializing bulk write operations.
@@ -10,7 +11,7 @@
     public class TableWriteLock
     {
         private readonly Dictionary<string, SemaphoreSlim> _locks = new();
-        private readonly object _gate = new();
+        private readonly Lock _gate = new();
 
         /// <summary>
         /// Gets a semaphore for the given table, optionally scoped to a specific key (e.g. exchange name).

@@ -66,7 +66,7 @@ namespace CryptoManager.Net.Publisher.Tickers
             await _symbolsInitialSetEvent.WaitAsync(ct: ct);
 
             // Subscribe websocket which exchange support this
-            var subscribedExchanges = await SubscribeTickersAsync(_stoppingToken);
+            var subscribedExchanges = await SubscribeTickersAsync(_stoppingToken) ?? [];
             var pollingExchanges = Exchange.All.Except(subscribedExchanges).ToList();
             if (_enabledExchanges?.Any() == true)
                 pollingExchanges = pollingExchanges.Where(x => _enabledExchanges.Contains(x)).ToList();

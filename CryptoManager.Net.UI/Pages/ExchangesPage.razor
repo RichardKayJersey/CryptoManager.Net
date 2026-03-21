@@ -14,7 +14,7 @@
 
 <MudTable T="ApiExchange" ServerData="ServerReload" @ref="table" OnRowClick="RowClickEvent">
     <ToolBarContent>
-        <MudTextField Style="max-width: 400px;" T="string" ValueChanged="@(s=>OnSearch(s))" Placeholder="Search" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" IconSize="Size.Medium" Class="mt-0"></MudTextField>
+        <MudTextField Style="max-width: 400px;" T="string" ValueChanged="@(s => OnSearch(s))" Placeholder="Search" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" IconSize="Size.Medium" Class="mt-0"></MudTextField>
     </ToolBarContent>
     <HeaderContent>
         <MudTh>Name</MudTh>
@@ -49,11 +49,23 @@
     private MudTable<ApiExchange>? table;
     private string? searchString = null;
     private bool _connectionIssues;
+    private Timer? _refreshTimer;
+    private int _previousTotal;
+    private int _stableCount;
 
     private List<BreadcrumbItem> breadcrumbs = new List<BreadcrumbItem>
     {
         new BreadcrumbItem("Exchanges", href: "/Exchanges"),
     };
+
+    protected override void OnInitialized()
+    {
+        // Auto-refresh every 5 seconds until exchange data stabilises
+        _refreshTimer = new Timer(async _ =>
+        {
+            await InvokeAsync(() => table?.ReloadServerData());
+        }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
 
     private async Task<TableData<ApiExchange>> ServerReload(TableState state, CancellationToken token)
     {
@@ -65,7 +77,8 @@
                 _connectionIssues = false;
                 return Task.CompletedTask;
             },
-            error => {
+            error =>
+            {
                 _connectionIssues = true;
                 return Task.CompletedTask;
             },
@@ -78,6 +91,23 @@
         if (exchanges == null)
             return new TableData<ApiExchange>() { Items = Array.Empty<ApiExchange>(), TotalItems = 0 };
 
+        // Stop auto-refresh once data has been stable for 3 consecutive reloads
+        var currentTotal = exchanges.Items.Count(x => x.UsdVolume > 0);
+        if (currentTotal == _previousTotal && currentTotal > 0)
+        {
+            _stableCount++;
+            if (_stableCount >= 3)
+            {
+                _refreshTimer?.Dispose();
+                _refreshTimer = null;
+            }
+        }
+        else
+        {
+            _stableCount = 0;
+        }
+        _previousTotal = currentTotal;
+
         return new TableData<ApiExchange>() { Items = exchanges.Items, TotalItems = exchanges.TotalResults };
     }
 
@@ -85,7 +115,6 @@
     {
         if (tableRowClickEventArgs.Item == null)
             return;
-
         NavigationManager.NavigateTo($"Exchanges/{tableRowClickEventArgs.Item.Exchange}");
     }
 
@@ -93,5 +122,10 @@
     {
         searchString = text;
         table?.ReloadServerData();
+    }
+
+    public void Dispose()
+    {
+        _refreshTimer?.Dispose();
     }
 }

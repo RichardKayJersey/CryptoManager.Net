@@ -64,7 +64,7 @@ namespace CryptoManager.Net.Processor.Tickers
                     if (symbol is { LowPrice: not null, HighPrice: not null })
                         symbol.QuoteVolume = (symbol.LowPrice.Value + symbol.HighPrice.Value) / 2 * symbol.Volume;
                     if (symbol.ChangePercentage.HasValue)
-                        symbol.QuoteVolume = (symbol.LastPrice * Math.Abs((symbol.ChangePercentage.Value / 200) - 1)) * symbol.Volume;
+                        symbol.QuoteVolume = symbol.LastPrice * Math.Abs(symbol.ChangePercentage.Value / 200 - 1) * symbol.Volume;
                     else
                         symbol.QuoteVolume = symbol.LastPrice * symbol.Volume;
                 }
@@ -77,9 +77,9 @@ namespace CryptoManager.Net.Processor.Tickers
 
                 symbols.Add(symbol);
 
-                // Update in-memory cache so AssetCalculationProcessService doesn't need to re-query
+                // Update in-memory cache so downstream services don't need to re-query
                 symbolCache.UpdatePrice(symbolId, item.Exchange, baseAsset, quoteAsset,
-                    symbol.LastPrice, symbol.Volume, symbol.ChangePercentage, item.TickerType);
+                    symbol.LastPrice, symbol.Volume, symbol.QuoteVolume, symbol.ChangePercentage, item.TickerType);
             }
 
             var bulkConfig = new BulkConfig

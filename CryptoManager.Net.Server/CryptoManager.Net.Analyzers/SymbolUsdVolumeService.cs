@@ -7,7 +7,11 @@ using Microsoft.Extensions.Logging;
 
 namespace CryptoManager.Net.Analyzers
 {
-    public class SymbolUsdVolumeService(ILogger<SymbolUsdVolumeService> logger, IDbContextFactory<TrackerContext> contextFactory, TableWriteLock tableWriteLock)
+    public class SymbolUsdVolumeService(
+        ILogger<SymbolUsdVolumeService> logger,
+        IDbContextFactory<TrackerContext> contextFactory,
+        TableWriteLock tableWriteLock,
+        SymbolDataCache symbolCache)
         : IBackgroundService
     {
         private readonly ILogger _logger = logger;
@@ -31,34 +35,50 @@ namespace CryptoManager.Net.Analyzers
             {
                 await using var context = await contextFactory.CreateDbContextAsync(ct);
 
-                // Get fiat prices
+                // Get fiat prices (small table, always from DB)
                 var fiatPrices = await context.FiatPrices.ToListAsync(ct);
 
-                // Get all symbols we need to process
-                var allSymbolVolumes = await context.Symbols
-                    .Select(x => new { x.Id, x.Exchange, x.QuoteAsset, x.QuoteVolume })
-                    .ToListAsync(ct);
+                // Get symbol data from cache if available, otherwise fall back to DB
+                List<SymbolVolumeData> allSymbolVolumes;
+                if (symbolCache.HasData)
+                {
+                    allSymbolVolumes = symbolCache.GetAllSymbols()
+                        .Select(x => new SymbolVolumeData { Id = x.Id, Exchange = x.Exchange, QuoteAsset = x.QuoteAsset, QuoteVolume = x.QuoteVolume })
+                        .ToList();
+                }
+                else
+                {
+                    allSymbolVolumes = await context.Symbols
+                        .Select(x => new SymbolVolumeData { Id = x.Id, Exchange = x.Exchange, QuoteAsset = x.QuoteAsset, QuoteVolume = x.QuoteVolume })
+                        .ToListAsync(ct);
+                }
 
-                // Get all exchange quote asset prices
+                // Build distinct list of quote asset exchange IDs we need prices for
                 var quoteSymbols = allSymbolVolumes
                     .GroupBy(x => new { x.Exchange, x.QuoteAsset })
                     .Select(x => $"{x.Key.Exchange}-{x.Key.QuoteAsset}")
                     .ToList();
 
-                // Get all quote asset exchange prices we need
+                // Get quote asset prices (small result set relative to symbols)
                 var quoteSymbolPrices = await context.ExchangeAssets
                     .Where(x => EF.Constant(quoteSymbols).Contains(x.Id))
                     .Select(x => new { x.Id, x.Value })
                     .ToListAsync(ct);
 
+                // Build a lookup for fast access
+                var quotePriceLookup = quoteSymbolPrices
+                    .Where(x => x.Value != null)
+                    .ToDictionary(x => x.Id, x => x.Value);
+
                 var data = new List<ExchangeSymbol>(allSymbolVolumes.Count);
                 foreach (var symbol in allSymbolVolumes)
                 {
-                    // If the price of the quote asset is known/traded on the exchange itself, use that
-                    var quotePrice = quoteSymbolPrices.SingleOrDefault(x => x.Id == symbol.Exchange + symbol.QuoteAsset)?.Value;
-                    if (quotePrice == null)
+                    var quoteKey = $"{symbol.Exchange}-{symbol.QuoteAsset}";
+
+                    // Try exchange-specific price first
+                    if (!quotePriceLookup.TryGetValue(quoteKey, out var quotePrice))
                     {
-                        // If the quote asset is a fiat currency use the exchange rate for that
+                        // Try fiat exchange rate
                         var fiatPrice = fiatPrices.SingleOrDefault(x => x.Id == symbol.QuoteAsset);
                         if (fiatPrice != null)
                         {
@@ -66,15 +86,16 @@ namespace CryptoManager.Net.Analyzers
                         }
                         else
                         {
-                            // If there are other exchanges trading this quote asset use the average price from those
-                            var otherExchangePrices = quoteSymbolPrices
-                                .Where(x => x.Value != null && x.Id.EndsWith($"-{symbol.QuoteAsset}"))
+                            // Average from other exchanges trading this quote asset
+                            var otherPrices = quotePriceLookup
+                                .Where(x => x.Key.EndsWith($"-{symbol.QuoteAsset}"))
+                                .Select(x => x.Value)
                                 .ToList();
 
-                            if (!otherExchangePrices.Any())
+                            if (otherPrices.Count == 0)
                                 continue;
 
-                            quotePrice = otherExchangePrices.Average(x => x.Value);
+                            quotePrice = otherPrices.Average();
                         }
                     }
 
@@ -89,17 +110,16 @@ namespace CryptoManager.Net.Analyzers
 
                 var bulkConfig = new BulkConfig
                 {
-                    PropertiesToInclude = new List<string>
-                    {
+                    PropertiesToInclude =
+                    [
                         nameof(ExchangeSymbol.Id),
                         nameof(ExchangeSymbol.UsdVolume),
                         nameof(ExchangeSymbol.UpdateTime)
-                    },
+                    ],
                     WithHoldlock = false
                 };
 
                 // Group by exchange and write per-exchange with per-exchange locks
-                // This allows concurrent writes to different exchanges while preventing deadlocks
                 var exchangeGroups = data.GroupBy(x => x.Exchange).ToList();
                 var tasks = exchangeGroups.Select(async group =>
                 {
@@ -122,6 +142,14 @@ namespace CryptoManager.Net.Analyzers
             {
                 _logger.LogError(ex, "Error during Symbols USD volume calculation");
             }
+        }
+
+        private class SymbolVolumeData
+        {
+            public string Id { get; init; } = string.Empty;
+            public string Exchange { get; init; } = string.Empty;
+            public string QuoteAsset { get; init; } = string.Empty;
+            public decimal? QuoteVolume { get; init; }
         }
     }
 }

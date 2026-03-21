@@ -53,6 +53,10 @@ namespace CryptoManager.Net.Processor.Symbols
                 var baseAsset = item.BaseAsset.ToUpperInvariant();
                 var quoteAsset = item.QuoteAsset.ToUpperInvariant();
                 var id = $"{update.Exchange}-{baseAsset}-{quoteAsset}";
+
+                if (baseAsset == quoteAsset)
+                    continue;
+
                 var baseAssetType = GetAssetType(item.BaseAsset, true);
                 var quoteAssetType = GetAssetType(item.QuoteAsset, false);
 

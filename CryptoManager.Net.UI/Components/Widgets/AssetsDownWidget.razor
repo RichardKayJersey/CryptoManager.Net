@@ -18,7 +18,7 @@
                                 </MudTooltip>
                             </MudElement>
                         }
-                    <MudText Style="font-size: 16px;color:  #666">losers</MudText>
+                        <MudText Style="font-size: 16px;color:  #666">losers</MudText>
                     </MudStack>
                 </th>
                 <th class="d-none d-sm-flex">price</th>
@@ -39,7 +39,7 @@
         </tbody>
     </MudSimpleTable>
 
-    @if(!_assets.Any())
+    @if (!_assets.Any())
     {
         <LoaderComponent />
     }
@@ -52,10 +52,10 @@
 
     protected override void OnInitialized()
     {
-        _timer = new Timer(async (x) => await UpdateAssetsAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(60));
+        _timer = new Timer(async (x) => await UpdateAsync(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(60));
     }
 
-    private async Task UpdateAssetsAsync()
+    private async Task UpdateAsync()
     {
         await SymbolService.GetAssetsAsync(
             async data =>

@@ -4,19 +4,14 @@
 @inject ISnackbar Snackbar
 @inject StreamService StreamService
 @inject BalanceService BalanceService
-@inject OrderService OrderService
 @inject LoginService LoginService
-@inject IDialogService DialogService
 @using CryptoExchange.Net.SharedApis
-@using CryptoManager.Net.UI.Dialogs
 @using CryptoManager.Net.UI.Services.Rest
 @using CryptoManager.Net.UI.Services.Stream
-@using Microsoft.AspNetCore.WebUtilities
 @using CryptoManager.Net.UI.Authorization
-@using CryptoManager.Net.UI.Services;
 @implements IDisposable
 
-<MudThemeProvider Theme="@AppTheme" IsDarkMode="true" />
+<MudThemeProvider Theme="@_appTheme" IsDarkMode="true" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
@@ -71,8 +66,6 @@
         </MudContainer>
         <MudContainer Gutters="false" MaxWidth="MaxWidth.ExtraExtraLarge" class="footer">
             <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="0" Class="footer-container">
-                <div class="footer-item">Created by Jan Korf</div>
-                <div class="footer-item"><a href="/about">About</a></div>
             </MudStack>
         </MudContainer>
     </MudLayout>
@@ -80,10 +73,10 @@
 
 @code {
     private MudBreakpointProvider? _breakpointProvider;
-    private CancellationTokenSource _cts = new CancellationTokenSource();
+    private readonly CancellationTokenSource _cts = new();
     private bool _drawerOpen = true;
 
-    MudTheme AppTheme = new MudTheme()
+    readonly MudTheme _appTheme = new()
         {
             PaletteDark = new PaletteDark()
             {
@@ -129,48 +122,53 @@
         {
             var symbolData = item.SymbolId.Split("-");
             var symbolName = symbolData[1] + "/" + symbolData[2];
-            if (item.Status == SharedOrderStatus.Open && (item.QuantityFilledBase > 0 || item.QuantityFilledQuote > 0))
+            switch (item.Status)
             {
-                string filledString = "partially filled";
-                if (item.QuantityFilledBase != null && item.OrderQuantityBase != null)
-                    filledString= $"filled for {item.QuantityFilledBase} out of {item.OrderQuantityBase}";
-                else if (item.QuantityFilledQuote != null && item.OrderQuantityQuote != null)
-                    filledString = $"filled for {item.QuantityFilledQuote} out of {item.OrderQuantityQuote}";
+                case SharedOrderStatus.Open when (item.QuantityFilledBase > 0 || item.QuantityFilledQuote > 0):
+                {
+                    var filledString = "partially filled";
+                    if (item is { QuantityFilledBase: not null, OrderQuantityBase: not null })
+                        filledString= $"filled for {item.QuantityFilledBase} out of {item.OrderQuantityBase}";
+                    else if (item is { QuantityFilledQuote: not null, OrderQuantityQuote: not null })
+                        filledString = $"filled for {item.QuantityFilledQuote} out of {item.OrderQuantityQuote}";
 
-                if (item.AveragePrice != null)
-                    filledString += $" at an average price of {item.AveragePrice}";
+                    if (item.AveragePrice != null)
+                        filledString += $" at an average price of {item.AveragePrice}";
 
-                Snackbar.Add($"Order update: {item.Exchange}.{symbolName} order {filledString}", Severity.Info);
-            }
-            else if(item.Status == SharedOrderStatus.Open)
-            {
-                string orderDesc = "";
-                if (item.OrderQuantityBase != null)
-                    orderDesc += $"for {item.OrderQuantityBase}{symbolData[1]} ";
-                else if (item.OrderQuantityQuote != null)
-                    orderDesc += $"for {item.OrderQuantityQuote}{symbolData[2]} ";
-                if (item.OrderPrice != null)
-                    orderDesc += $"@ {item.OrderPrice} ";
+                    Snackbar.Add($"Order update: {item.Exchange}.{symbolName} order {filledString}", Severity.Info);
+                    break;
+                }
+                case SharedOrderStatus.Open:
+                {
+                    var orderDesc = "";
+                    if (item.OrderQuantityBase != null)
+                        orderDesc += $"for {item.OrderQuantityBase}{symbolData[1]} ";
+                    else if (item.OrderQuantityQuote != null)
+                        orderDesc += $"for {item.OrderQuantityQuote}{symbolData[2]} ";
+                    if (item.OrderPrice != null)
+                        orderDesc += $"@ {item.OrderPrice} ";
 
-                Snackbar.Add($"Order placed: {item.Exchange}.{symbolName} new {item.OrderSide} {item.OrderType} order {orderDesc}", Severity.Info);
-            }
-            else if (item.Status == SharedOrderStatus.Canceled)
-            {
-                Snackbar.Add($"Order canceled: {item.Exchange}.{symbolName}", Severity.Info);
-            }
-            else if (item.Status == SharedOrderStatus.Filled)
-            {
-                string orderDesc = "";
-                if (item.OrderQuantityBase != null)
-                    orderDesc += $"for {item.OrderQuantityBase}{symbolData[1]} ";
-                else if (item.OrderQuantityQuote != null)
-                    orderDesc += $"for {item.OrderQuantityQuote}{symbolData[2]} ";
-                if (item.OrderPrice != null)
-                    orderDesc += $"@ {item.OrderPrice} ";
-                if (item.AveragePrice != null)
-                    orderDesc += $"filled at an average price of {item.AveragePrice}";
+                    Snackbar.Add($"Order placed: {item.Exchange}.{symbolName} new {item.OrderSide} {item.OrderType} order {orderDesc}", Severity.Info);
+                    break;
+                }
+                case SharedOrderStatus.Canceled:
+                    Snackbar.Add($"Order canceled: {item.Exchange}.{symbolName}", Severity.Info);
+                    break;
+                case SharedOrderStatus.Filled:
+                {
+                    var orderDesc = "";
+                    if (item.OrderQuantityBase != null)
+                        orderDesc += $"for {item.OrderQuantityBase}{symbolData[1]} ";
+                    else if (item.OrderQuantityQuote != null)
+                        orderDesc += $"for {item.OrderQuantityQuote}{symbolData[2]} ";
+                    if (item.OrderPrice != null)
+                        orderDesc += $"@ {item.OrderPrice} ";
+                    if (item.AveragePrice != null)
+                        orderDesc += $"filled at an average price of {item.AveragePrice}";
 
-                Snackbar.Add($"Order filled: {item.Exchange}.{symbolName} order {orderDesc}", Severity.Info);
+                    Snackbar.Add($"Order filled: {item.Exchange}.{symbolName} order {orderDesc}", Severity.Info);
+                    break;
+                }
             }
         }
 

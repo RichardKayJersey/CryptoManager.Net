@@ -5,6 +5,7 @@
 
 @inject AuthStateProvider AuthProvider
 @inject StreamService StreamService
+@implements IDisposable
 
 <PageTitle>Dashboard | CryptoManager.Net</PageTitle>
 
@@ -54,13 +55,27 @@
     }   
 
 </MudGrid>
-
-@code{
+@code {
 
     protected override void OnInitialized()
     {
-        AuthProvider.AuthenticationStateChanged += (x) => InvokeAsync(StateHasChanged);
-        StreamService.OnStatusChanged += () => InvokeAsync(StateHasChanged);
+        AuthProvider.AuthenticationStateChanged += OnAuthStateChange;
+        StreamService.OnStatusChanged += OnStreamStatusChange;
     }
 
+    private async void OnAuthStateChange(Task<AuthenticationState> x)
+    {
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void OnStreamStatusChange()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        AuthProvider.AuthenticationStateChanged -= OnAuthStateChange;
+        StreamService.OnStatusChanged -= OnStreamStatusChange;
+    }
 }

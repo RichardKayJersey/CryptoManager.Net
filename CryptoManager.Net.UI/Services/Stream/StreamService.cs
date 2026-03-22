@@ -4,7 +4,6 @@ using CryptoManager.Net.UI.Authorization;
 using CryptoManager.Net.UI.Models.ApiModels.Response;
 using Microsoft.AspNetCore.Components.Authorization;
 using System.Collections.Concurrent;
-using System.Data;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -14,19 +13,19 @@ namespace CryptoManager.Net.UI.Services.Stream
 {
     public class StreamService
     {
-        protected readonly string _url;
+        protected readonly string Url;
 
         private readonly JsonSerializerOptions _options;
 
         private ClientWebSocket _socket;
         private Task? _process;
         private CancellationTokenSource _cts;
-        private ConcurrentDictionary<string, WebsocketSubscription> _subscriptions = new ConcurrentDictionary<string, WebsocketSubscription>();
+        private readonly ConcurrentDictionary<string, WebsocketSubscription> _subscriptions = new ConcurrentDictionary<string, WebsocketSubscription>();
 
-        private AuthStateProvider _authStateProvider;
+        private readonly AuthStateProvider _authStateProvider;
 
         private string? _authRequestId;
-        private AsyncResetEvent _authWait = new AsyncResetEvent(false, true);
+        private readonly AsyncResetEvent _authWait = new();
         private ApiResult? _authResult;
 
         public bool Connected { get; set; }
@@ -41,7 +40,7 @@ namespace CryptoManager.Net.UI.Services.Stream
 
         public StreamService(IConfiguration config, AuthStateProvider authStateProvider)
         {
-            _url = config["WSAddress"]!;
+            Url = config["WSAddress"]!;
             _authStateProvider = authStateProvider;
             _authStateProvider.AuthenticationStateChanged += OnAuthStateChange;
             _authStateProvider.OnAccessTokenRefreshed += OnAccessTokenRefresh;
@@ -83,19 +82,25 @@ namespace CryptoManager.Net.UI.Services.Stream
             _socket = new ClientWebSocket();
             try
             {
-                await _socket.ConnectAsync(new Uri($"{_url}/ws"), ct);
+                await _socket.ConnectAsync(new Uri($"{Url}/ws"), ct);
                 Connected = true;
                 OnStatusChanged?.Invoke();
 
                 // Resubscribe
                 foreach(var sub in _subscriptions)
                 {
-                    if (sub.Value.Topic == SubscriptionTopic.Ticker)
-                        await SendRequest(sub.Value.Id, MessageAction.Subscribe, SubscriptionTopic.Ticker, sub.Value.SymbolId);
-                    if (sub.Value.Topic == SubscriptionTopic.Trade)
-                        await SendRequest(sub.Value.Id, MessageAction.Subscribe, SubscriptionTopic.Trade, sub.Value.SymbolId);
-                    if (sub.Value.Topic == SubscriptionTopic.OrderBook)
-                        await SendRequest(sub.Value.Id, MessageAction.Subscribe, SubscriptionTopic.OrderBook, sub.Value.SymbolId);
+                    switch (sub.Value.Topic)
+                    {
+                        case SubscriptionTopic.Ticker:
+                            await SendRequest(sub.Value.Id, MessageAction.Subscribe, SubscriptionTopic.Ticker, sub.Value.SymbolId);
+                            break;
+                        case SubscriptionTopic.Trade:
+                            await SendRequest(sub.Value.Id, MessageAction.Subscribe, SubscriptionTopic.Trade, sub.Value.SymbolId);
+                            break;
+                        case SubscriptionTopic.OrderBook:
+                            await SendRequest(sub.Value.Id, MessageAction.Subscribe, SubscriptionTopic.OrderBook, sub.Value.SymbolId);
+                            break;
+                    }
                 }
 
                 return new ApiResult { Success = true };
@@ -112,9 +117,9 @@ namespace CryptoManager.Net.UI.Services.Stream
 
         private async Task ProcessAsync()
         {
-            var buffer = new byte[1024 * 1024]; // 1 MB
+            var buffer = new byte[64 * 1024]; // 64 KB
             var it = 0;
-            bool wasConnected = false;
+            var wasConnected = false;
 
             while (!_cts.IsCancellationRequested) 
             {
@@ -159,7 +164,7 @@ namespace CryptoManager.Net.UI.Services.Stream
                         var id = jsonDoc.RootElement.GetProperty("id").GetString()!;
                         if (id == "0")
                         {
-                            if (jsonDoc.RootElement.TryGetProperty("status", out var statusProp))
+                            if (jsonDoc.RootElement.TryGetProperty("status", out _))
                             {
                                 var data = jsonDoc.Deserialize<SubscriptionEvent>(_options)!;
                                 // user subscription status update
@@ -169,26 +174,32 @@ namespace CryptoManager.Net.UI.Services.Stream
 
                             // Auth data update
                             var topic = jsonDoc.RootElement.GetProperty("topic").GetString();
-                            if (topic == "Balances")
+                            switch (topic)
                             {
-                                var dataProp = jsonDoc.RootElement.GetProperty("data");
-                                var data = dataProp.Deserialize<ApiBalance[]>(_options)!;
-                                if (OnBalanceChanged != null)
-                                    await OnBalanceChanged.Invoke(data);
-                            } 
-                            else if (topic == "Orders")
-                            {
-                                var dataProp = jsonDoc.RootElement.GetProperty("data");
-                                var data = dataProp.Deserialize<ApiOrder[]>(_options)!;
-                                if (OnOrderChanged != null)
-                                    await OnOrderChanged.Invoke(data);
-                            }
-                            else if (topic == "UserTrades")
-                            {
-                                var dataProp = jsonDoc.RootElement.GetProperty("data");
-                                var data = dataProp.Deserialize<ApiUserTrade[]>(_options)!;
-                                if (OnUserTradeChanged != null)
-                                    await OnUserTradeChanged.Invoke(data);
+                                case "Balances":
+                                {
+                                    var dataProp = jsonDoc.RootElement.GetProperty("data");
+                                    var data = dataProp.Deserialize<ApiBalance[]>(_options)!;
+                                    if (OnBalanceChanged != null)
+                                        await OnBalanceChanged.Invoke(data);
+                                    break;
+                                }
+                                case "Orders":
+                                {
+                                    var dataProp = jsonDoc.RootElement.GetProperty("data");
+                                    var data = dataProp.Deserialize<ApiOrder[]>(_options)!;
+                                    if (OnOrderChanged != null)
+                                        await OnOrderChanged.Invoke(data);
+                                    break;
+                                }
+                                case "UserTrades":
+                                {
+                                    var dataProp = jsonDoc.RootElement.GetProperty("data");
+                                    var data = dataProp.Deserialize<ApiUserTrade[]>(_options)!;
+                                    if (OnUserTradeChanged != null)
+                                        await OnUserTradeChanged.Invoke(data);
+                                    break;
+                                }
                             }
                         }
                         else
@@ -198,48 +209,56 @@ namespace CryptoManager.Net.UI.Services.Stream
                                 if (!_subscriptions.TryGetValue(id, out var sub))
                                     continue;
 
-                                if (sub.Topic == SubscriptionTopic.Ticker)
+                                switch (sub.Topic)
                                 {
-                                    var tickerSub = (TickerWebsocketSubscription)sub;
-                                    var data = dataProp.Deserialize<ApiTicker>(_options)!;
-                                    tickerSub.DataCallback(data);
-                                } else if (sub.Topic == SubscriptionTopic.Trade)
-                                {
-                                    var tradeSub = (TradeWebsocketSubscription)sub;
-                                    var data = dataProp.Deserialize<ApiTrade[]>(_options)!;
-                                    tradeSub.DataCallback(data);
-                                } else if (sub.Topic == SubscriptionTopic.OrderBook)
-                                {
-                                    var bookSub = (OrderBookWebsocketSubscription)sub;
-                                    var data = dataProp.Deserialize<ApiBook>(_options)!;
-                                    bookSub.DataCallback(data);
+                                    case SubscriptionTopic.Ticker:
+                                    {
+                                        var tickerSub = (TickerWebsocketSubscription)sub;
+                                        var data = dataProp.Deserialize<ApiTicker>(_options)!;
+                                        tickerSub.DataCallback(data);
+                                        break;
+                                    }
+                                    case SubscriptionTopic.Trade:
+                                    {
+                                        var tradeSub = (TradeWebsocketSubscription)sub;
+                                        var data = dataProp.Deserialize<ApiTrade[]>(_options)!;
+                                        tradeSub.DataCallback(data);
+                                        break;
+                                    }
+                                    case SubscriptionTopic.OrderBook:
+                                    {
+                                        var bookSub = (OrderBookWebsocketSubscription)sub;
+                                        var data = dataProp.Deserialize<ApiBook>(_options)!;
+                                        bookSub.DataCallback(data);
+                                        break;
+                                    }
                                 }
                             }
-                            else if (jsonDoc.RootElement.TryGetProperty("status", out var statusProp))
+                            else if (jsonDoc.RootElement.TryGetProperty("status", out _))
                             {
                                 if (!_subscriptions.TryGetValue(id, out var sub))
                                     continue;
 
                                 var data = jsonDoc.Deserialize<SubscriptionEvent>(_options)!;
-                                sub.StatusCallback?.Invoke(data);
+                                sub.StatusCallback(data);
                             }
                             else
                             {
                                 if (_subscriptions.TryGetValue(id, out var sub))
                                 {
-                                    var subscription = (WebsocketSubscription)sub;
+                                    var subscription = sub;
                                     sub.Confirmed = true;
                                     continue;
                                 }
 
-                                if (id == _authRequestId)
-                                {
-                                    var success = jsonDoc.RootElement.GetProperty("success").GetBoolean();
-                                    var error = jsonDoc.RootElement.TryGetProperty("error", out var err) ? err.GetString() : (string?)null;
-                                    Authenticated = success;
-                                    _authResult = new ApiResult { Success = success, Errors = success ? [] : [new ApiError { Message = error! }] };
-                                    _authWait.Set();
-                                }
+                                if (id != _authRequestId) 
+                                    continue;
+                                
+                                var success = jsonDoc.RootElement.GetProperty("success").GetBoolean();
+                                var error = jsonDoc.RootElement.TryGetProperty("error", out var err) ? err.GetString() : null;
+                                Authenticated = success;
+                                _authResult = new ApiResult { Success = success, Errors = success ? [] : [new ApiError { Message = error! }] };
+                                _authWait.Set();
                             }
                         }
                     }
@@ -255,7 +274,7 @@ namespace CryptoManager.Net.UI.Services.Stream
 
         public async Task DisconnectAsync()
         {
-            _cts.Cancel();
+            await _cts.CancelAsync();
             try
             {
                 if (_socket.State == WebSocketState.Open)
@@ -263,6 +282,7 @@ namespace CryptoManager.Net.UI.Services.Stream
             }
             catch (Exception)
             {
+                // ignored
             }
 
             await (_process ?? Task.CompletedTask);
@@ -345,16 +365,17 @@ namespace CryptoManager.Net.UI.Services.Stream
         private async Task<ApiResult> UnsubscribeAsync(SubscriptionTopic topic, string symbolId)
         {
             var subs = _subscriptions.Values.Where(x => x.Topic == topic && x.SymbolId == symbolId);
-            if (!subs.Any())
-                return new ApiResult() { Success = true };
+            var websocketSubscriptions = subs as WebsocketSubscription[] ?? subs.ToArray();
+            if (!websocketSubscriptions.Any())
+                return new ApiResult { Success = true };
 
-            if (subs.Count() > 1)
+            if (websocketSubscriptions.Count() > 1)
             {
                 // Shouldn't happen;
                 Console.WriteLine($"Multiple subscription found for {topic}, {symbolId}");
             }
 
-            var sub = subs.Single();
+            var sub = websocketSubscriptions.Single();
             _subscriptions.TryRemove(sub.Id, out _);
 
             var id = Guid.NewGuid().ToString();

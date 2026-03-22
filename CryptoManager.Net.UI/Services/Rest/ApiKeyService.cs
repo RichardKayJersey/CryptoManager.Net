@@ -6,13 +6,9 @@ using CryptoManager.Net.UI.Models.ApiModels.Requests;
 
 namespace CryptoManager.Net.UI.Services.Rest
 {
-    public class ApiKeyService : RestService
+    public class ApiKeyService(AuthStateProvider authStateProvider, HttpClient httpClient, ISnackbar snackbar)
+        : RestService(authStateProvider, httpClient, snackbar)
     {
-
-        public ApiKeyService(AuthStateProvider authStateProvider, HttpClient httpClient, ISnackbar snackbar) : base(authStateProvider, httpClient, snackbar)
-        {
-        }
-
         public async Task GetApiKeysAsync(
             Func<Page<ApiApiKey>, Task> onSuccess,
             Func<ApiError, Task>? onError,

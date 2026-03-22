@@ -32,7 +32,7 @@
 
     protected override void OnInitialized()
     {
-        _timer = new Timer(async (x) => await UpdateBalanceAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(60));
+        _timer = new Timer(async (x) => await UpdateBalanceAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60));
     }
 
     private async Task UpdateBalanceAsync()

@@ -34,7 +34,7 @@
         }
         else
         {
-            <MudChart ChartType="ChartType.Line" ChartSeries="@Series" XAxisLabels="@XAxisLabels" Width="100%" Height="100%" ChartOptions="@Options" />
+            <MudChart ChartType="ChartType.Line" ChartSeries="@Series" XAxisLabels="@XAxisLabels" Width="100%" Height="100%" ChartOptions="@_options" />
         }
     }
 </MudPaper>
@@ -45,14 +45,14 @@
     private bool _connectionIssues;
     private string _currentPeriod = "1w";
 
-    public ChartOptions Options = new ChartOptions()
+    private ChartOptions _options = new()
     {
         ShowLegend = false,
         YAxisFormat = "C0"
     };
 
-    public List<ChartSeries> Series = new List<ChartSeries>();
-    public string[] XAxisLabels = new string[0];
+    public List<ChartSeries> Series = [];
+    public string[] XAxisLabels = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -81,10 +81,7 @@
                     Data = data!.Select(x => (double)x.Value).ToArray()
                 });
 
-                if (period == "1y")
-                    XAxisLabels = data!.Select(x => x.Timestamp.ToString("MM/yy")).ToArray();
-                else
-                    XAxisLabels = data!.Select(x => x.Timestamp.ToString("dd/MM")).ToArray();
+                XAxisLabels = period == "1y" ? data!.Select(x => x.Timestamp.ToString("MM/yy")).ToArray() : data!.Select(x => x.Timestamp.ToString("dd/MM")).ToArray();
                 var value = data!.Max(x => x.Value) - data!.Min(x => x.Value);
                 var valueTicks = value / 5;
                 var interval = 10;
@@ -95,7 +92,7 @@
                 if (value > 50000)
                     interval = 10000;
 
-                Options.YAxisTicks = (int)(valueTicks - (valueTicks % interval));
+                _options.YAxisTicks = (int)(valueTicks - (valueTicks % interval));
 
                 _loading = false;
                 _connectionIssues = false;

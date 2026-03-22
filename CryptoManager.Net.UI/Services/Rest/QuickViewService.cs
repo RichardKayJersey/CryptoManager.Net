@@ -23,7 +23,7 @@ namespace CryptoManager.Net.UI.Services.Rest
             Func<string[], Task> onSuccess,
             Func<ApiError, Task>? onError)
         {
-            if (_authStateProvider.User == null)
+            if (AuthStateProvider.User == null)
             {
                 // Use local storage
                 var data = await _jsRuntime.InvokeAsync<string?>("localStorage.getItem", "quickview");
@@ -41,7 +41,7 @@ namespace CryptoManager.Net.UI.Services.Rest
             Func<ApiError, Task>? onError, 
             string symbol)
         {
-            if (_authStateProvider.User == null)
+            if (AuthStateProvider.User == null)
             {
                 // Use local storage
                 var data = await _jsRuntime.InvokeAsync<string?>("localStorage.getItem", "quickview");
@@ -63,7 +63,7 @@ namespace CryptoManager.Net.UI.Services.Rest
             Func<ApiError, Task>? onError,
             string symbolId)
         {
-            if (_authStateProvider.User == null)
+            if (AuthStateProvider.User == null)
             {
                 // Use local storage
                 var data = await _jsRuntime.InvokeAsync<string?>("localStorage.getItem", "quickview");

@@ -52,10 +52,10 @@
 
     protected override void OnInitialized()
     {
-        _timer = new Timer(async (x) => await UpdateBalanceAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(60));
+        _timer = new Timer(async (x) => await UpdateAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(60));
     }
 
-    private async Task UpdateBalanceAsync()
+    private async Task UpdateAsync()
     {
         await SymbolService.GetAssetsAsync(
             async data =>
@@ -63,8 +63,9 @@
                 _assets = data.Items;
                 _connectionIssues = false;
                 await InvokeAsync(StateHasChanged);
-            }, 
-            async error => {
+            },
+            async error =>
+            {
                 _connectionIssues = true;
                 await InvokeAsync(StateHasChanged);
             }, assetType: AssetType.Crypto, pageSize: 4);

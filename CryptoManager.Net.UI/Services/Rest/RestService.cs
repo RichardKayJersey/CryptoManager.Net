@@ -1,38 +1,26 @@
-﻿using CryptoManager.Net.UI.Authorization;
-using System.Net.Http.Json;
+﻿using CryptoExchange.Net.Objects.Errors;
+using CryptoManager.Net.UI.Authorization;
 using CryptoManager.Net.UI.Models;
-using MudBlazor;
 using CryptoManager.Net.UI.Models.ApiModels.Response;
+using MudBlazor;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using CryptoExchange.Net.Requests;
-using System.IO;
-using CryptoExchange.Net.Interfaces;
-using System;
-using CryptoExchange.Net.Objects.Errors;
 
 namespace CryptoManager.Net.UI.Services.Rest
 {
-    public abstract class RestService
+    public abstract class RestService(AuthStateProvider authStateProvider, HttpClient httpClient, ISnackbar snackbar)
     {
-        protected readonly ISnackbar _snackbar;
-        protected readonly HttpClient _httpClient;
-        protected readonly AuthStateProvider _authStateProvider;
-        protected readonly JsonSerializerOptions _jsonOptions;
+        protected readonly ISnackbar Snackbar = snackbar;
+        protected readonly HttpClient HttpClient = httpClient;
+        protected readonly AuthStateProvider AuthStateProvider = authStateProvider;
+        protected static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new JsonStringEnumConverter() }
+        };
 
         private static Task<ApiUser?>? _refreshTask;
-
-        public RestService(AuthStateProvider authStateProvider, HttpClient httpClient, ISnackbar snackbar)
-        {
-            _httpClient = httpClient;
-            _authStateProvider = authStateProvider;
-            _snackbar = snackbar;
-            _jsonOptions = new JsonSerializerOptions()
-            {
-                PropertyNameCaseInsensitive = true
-            };
-            _jsonOptions.Converters.Add(new JsonStringEnumConverter());
-        }
 
         public async Task GetPageAsync<T>(string path,
             Func<Page<T>, Task> onSuccess,
@@ -40,11 +28,11 @@ namespace CryptoManager.Net.UI.Services.Rest
             bool authenticated,
             Dictionary<string, string>? parameters = null)
         {
-            var uri = path + (parameters?.Count > 0 == true ? "?" + string.Join("&", parameters.Select(x => x.Key + "=" + x.Value)) : "");
+            var uri = path + (parameters?.Count > 0 ? "?" + string.Join("&", parameters.Select(x => x.Key + "=" + x.Value)) : "");
             var request = new HttpRequestMessage(HttpMethod.Get, uri);
             if (authenticated)
             {
-                var authToken = await _authStateProvider.GetAccessTokenAsync();
+                var authToken = await AuthStateProvider.GetAccessTokenAsync();
                 if (authToken == null)
                 {
                     await onError(new ApiError { ErrorType = ErrorType.Unauthorized, Message = "Unauthorized" });
@@ -56,10 +44,10 @@ namespace CryptoManager.Net.UI.Services.Rest
 
             try
             {
-                var result = await _httpClient.SendAsync(request);
+                var result = await HttpClient.SendAsync(request);
                 ApiResultPaged<IEnumerable<T>>? data = null;
                 if (result.IsSuccessStatusCode)
-                    data = await result.Content.ReadFromJsonAsync<ApiResultPaged<IEnumerable<T>>>(_jsonOptions);
+                    data = await result.Content.ReadFromJsonAsync<ApiResultPaged<IEnumerable<T>>>(JsonOptions);
 
                 if (result.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -68,23 +56,23 @@ namespace CryptoManager.Net.UI.Services.Rest
                     if (user != null)
                     {
                         request = new HttpRequestMessage(HttpMethod.Get, uri);
-                        var authToken = await _authStateProvider.GetAccessTokenAsync();
+                        var authToken = await AuthStateProvider.GetAccessTokenAsync();
                         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", authToken);
 
                         // Refreshed, try the request again
-                        result = await _httpClient.SendAsync(request);
+                        result = await HttpClient.SendAsync(request);
                         if (result.IsSuccessStatusCode)
-                            data = await result.Content.ReadFromJsonAsync<ApiResultPaged<IEnumerable<T>>>(_jsonOptions);
+                            data = await result.Content.ReadFromJsonAsync<ApiResultPaged<IEnumerable<T>>>(JsonOptions);
                     }
                     else
                     {
-                        await _authStateProvider.TokenInvalidAsync();
+                        await AuthStateProvider.TokenInvalidAsync();
                     }
                 }
 
                 var error = ParseError(result, data);
                 if (error == null)
-                    await onSuccess(new Page<T>(data!.Data!, data!.Total!.Value));
+                    await onSuccess(new Page<T>(data!.Data!, data.Total!.Value));
                 else
                     await onError(error);
             }
@@ -107,15 +95,15 @@ namespace CryptoManager.Net.UI.Services.Rest
 
                 _refreshTask = Task.Run(async () =>
                 {
-                    var result = await _httpClient.PostAsync("users/refresh", null);
+                    var result = await HttpClient.PostAsync("users/refresh", null);
                     ApiResult<ApiUser>? data = null;
                     if (result.IsSuccessStatusCode)
-                        data = await result.Content.ReadFromJsonAsync<ApiResult<ApiUser>>(_jsonOptions);
+                        data = await result.Content.ReadFromJsonAsync<ApiResult<ApiUser>>(JsonOptions);
 
                     var error = ParseError(result, data);
                     if (error == null)
                     {
-                        await _authStateProvider.AccessTokenRefreshedAsync(data!.Data!.Jwt);
+                        await AuthStateProvider.AccessTokenRefreshedAsync(data!.Data!.Jwt);
                     }
                     return data?.Data;
                 });
@@ -140,11 +128,11 @@ namespace CryptoManager.Net.UI.Services.Rest
             bool authenticated,
             Dictionary<string, string>? parameters = null)
         {
-            var uri = path + (parameters?.Count > 0 == true ? "?" + string.Join("&", parameters.Select(x => x.Key + "=" + x.Value)) : "");
+            var uri = path + (parameters?.Count > 0 ? "?" + string.Join("&", parameters.Select(x => x.Key + "=" + x.Value)) : "");
             var request = new HttpRequestMessage(HttpMethod.Get, uri);
             if (authenticated)
             {
-                var authToken = await _authStateProvider.GetAccessTokenAsync();
+                var authToken = await AuthStateProvider.GetAccessTokenAsync();
                 if (authToken == null)
                 {
                     await onError(new ApiError { ErrorType = ErrorType.Unauthorized, Message = "Unauthorized" });
@@ -156,10 +144,10 @@ namespace CryptoManager.Net.UI.Services.Rest
 
             try
             {
-                var result = await _httpClient.SendAsync(request);
+                var result = await HttpClient.SendAsync(request);
                 ApiResult<T>? data = null;
                 if (result.IsSuccessStatusCode)
-                    data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(_jsonOptions);
+                    data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(JsonOptions);
 
                 if (result.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -168,17 +156,17 @@ namespace CryptoManager.Net.UI.Services.Rest
                     if (user != null)
                     {
                         request = new HttpRequestMessage(HttpMethod.Get, uri);
-                        var authToken = await _authStateProvider.GetAccessTokenAsync();
+                        var authToken = await AuthStateProvider.GetAccessTokenAsync();
                         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", authToken);
 
                         // Refreshed, try the request again
-                        result = await _httpClient.SendAsync(request);
+                        result = await HttpClient.SendAsync(request);
                         if (result.IsSuccessStatusCode)
-                            data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(_jsonOptions);
+                            data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(JsonOptions);
                     }
                     else
                     {
-                        await _authStateProvider.TokenInvalidAsync();
+                        await AuthStateProvider.TokenInvalidAsync();
                     }
                 }
 
@@ -210,7 +198,7 @@ namespace CryptoManager.Net.UI.Services.Rest
 
             if (authenticated)
             {
-                var authToken = await _authStateProvider.GetAccessTokenAsync();
+                var authToken = await AuthStateProvider.GetAccessTokenAsync();
                 if (authToken == null)
                 {
                     await onError(new ApiError { ErrorType = ErrorType.Unauthorized, Message = "Unauthorized" });
@@ -222,10 +210,10 @@ namespace CryptoManager.Net.UI.Services.Rest
 
             try
             {
-                var result = await _httpClient.SendAsync(request);
+                var result = await HttpClient.SendAsync(request);
                 ApiResult? data = null;
                 if (result.IsSuccessStatusCode)
-                    data = await result.Content.ReadFromJsonAsync<ApiResult>(_jsonOptions);
+                    data = await result.Content.ReadFromJsonAsync<ApiResult>(JsonOptions);
 
                 if (result.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -237,17 +225,17 @@ namespace CryptoManager.Net.UI.Services.Rest
                         if (body != null)
                             request.Content = JsonContent.Create(body);
 
-                        var authToken = await _authStateProvider.GetAccessTokenAsync();
+                        var authToken = await AuthStateProvider.GetAccessTokenAsync();
                         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", authToken);
 
                         // Refreshed, try the request again
-                        result = await _httpClient.SendAsync(request);
+                        result = await HttpClient.SendAsync(request);
                         if (result.IsSuccessStatusCode)
-                            data = await result.Content.ReadFromJsonAsync<ApiResult>(_jsonOptions);
+                            data = await result.Content.ReadFromJsonAsync<ApiResult>(JsonOptions);
                     }
                     else
                     {
-                        await _authStateProvider.TokenInvalidAsync();
+                        await AuthStateProvider.TokenInvalidAsync();
                     }
                 }
 
@@ -279,7 +267,7 @@ namespace CryptoManager.Net.UI.Services.Rest
 
             if (authenticated)
             {
-                var authToken = await _authStateProvider.GetAccessTokenAsync();
+                var authToken = await AuthStateProvider.GetAccessTokenAsync();
                 if (authToken == null)
                 {
                     await onError(new ApiError { ErrorType = ErrorType.Unauthorized, Message = "Unauthorized" });
@@ -291,10 +279,10 @@ namespace CryptoManager.Net.UI.Services.Rest
 
             try
             {
-                var result = await _httpClient.SendAsync(request);
+                var result = await HttpClient.SendAsync(request);
                 ApiResult<T>? data = null;
                 if (result.IsSuccessStatusCode)
-                    data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(_jsonOptions);
+                    data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(JsonOptions);
 
                 if (result.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -302,20 +290,20 @@ namespace CryptoManager.Net.UI.Services.Rest
                     var user = await TryRefreshTokenAsync();
                     if (user != null)
                     {
-                        var authToken = await _authStateProvider.GetAccessTokenAsync();
+                        var authToken = await AuthStateProvider.GetAccessTokenAsync();
                         request = new HttpRequestMessage(HttpMethod.Post, path);
                         if (body != null)
                             request.Content = JsonContent.Create(body);
                         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", authToken);
 
                         // Refreshed, try the request again
-                        result = await _httpClient.SendAsync(request);
+                        result = await HttpClient.SendAsync(request);
                         if (result.IsSuccessStatusCode)
-                            data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(_jsonOptions);
+                            data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(JsonOptions);
                     }
                     else
                     {
-                        await _authStateProvider.TokenInvalidAsync();
+                        await AuthStateProvider.TokenInvalidAsync();
                     }
                 }
 
@@ -341,12 +329,12 @@ namespace CryptoManager.Net.UI.Services.Rest
             bool authenticated,
             Dictionary<string, string>? parameters = null)
         {
-            var uri = path + (parameters?.Count > 0 == true ? "?" + string.Join("&", parameters.Select(x => x.Key + "=" + x.Value)) : "");
+            var uri = path + (parameters?.Count > 0 ? "?" + string.Join("&", parameters.Select(x => x.Key + "=" + x.Value)) : "");
             var request = new HttpRequestMessage(HttpMethod.Delete, uri);
 
             if (authenticated)
             {
-                var authToken = await _authStateProvider.GetAccessTokenAsync();
+                var authToken = await AuthStateProvider.GetAccessTokenAsync();
                 if (authToken == null)
                 {
                     await onError(new ApiError { ErrorType = ErrorType.Unauthorized, Message = "Unauthorized" });
@@ -358,10 +346,10 @@ namespace CryptoManager.Net.UI.Services.Rest
 
             try
             {
-                var result = await _httpClient.SendAsync(request);
+                var result = await HttpClient.SendAsync(request);
                 ApiResult? data = null;
                 if (result.IsSuccessStatusCode)
-                    data = await result.Content.ReadFromJsonAsync<ApiResult>(_jsonOptions);
+                    data = await result.Content.ReadFromJsonAsync<ApiResult>(JsonOptions);
 
                 if (result.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -370,17 +358,17 @@ namespace CryptoManager.Net.UI.Services.Rest
                     if (user != null)
                     {
                         request = new HttpRequestMessage(HttpMethod.Delete, uri);
-                        var authToken = await _authStateProvider.GetAccessTokenAsync();
+                        var authToken = await AuthStateProvider.GetAccessTokenAsync();
                         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", authToken);
 
                         // Refreshed, try the request again
-                        result = await _httpClient.SendAsync(request);
+                        result = await HttpClient.SendAsync(request);
                         if (result.IsSuccessStatusCode)
-                            data = await result.Content.ReadFromJsonAsync<ApiResult>(_jsonOptions);
+                            data = await result.Content.ReadFromJsonAsync<ApiResult>(JsonOptions);
                     }
                     else
                     {
-                        await _authStateProvider.TokenInvalidAsync();
+                        await AuthStateProvider.TokenInvalidAsync();
                     }
                 }
 
@@ -406,12 +394,12 @@ namespace CryptoManager.Net.UI.Services.Rest
             bool authenticated,
             Dictionary<string, string>? parameters = null)
         {
-            var uri = path + (parameters?.Count > 0 == true ? "?" + string.Join("&", parameters.Select(x => x.Key + "=" + x.Value)) : "");
+            var uri = path + (parameters?.Count > 0 ? "?" + string.Join("&", parameters.Select(x => x.Key + "=" + x.Value)) : "");
             var request = new HttpRequestMessage(HttpMethod.Delete, path);
 
             if (authenticated)
             {
-                var authToken = await _authStateProvider.GetAccessTokenAsync();
+                var authToken = await AuthStateProvider.GetAccessTokenAsync();
                 if (authToken == null)
                 {
                     await onError(new ApiError { ErrorType = ErrorType.Unauthorized, Message = "Unauthorized" });
@@ -423,10 +411,10 @@ namespace CryptoManager.Net.UI.Services.Rest
 
             try
             {
-                var result = await _httpClient.SendAsync(request);
+                var result = await HttpClient.SendAsync(request);
                 ApiResult<T>? data = null;
                 if (result.IsSuccessStatusCode)
-                    data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(_jsonOptions);
+                    data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(JsonOptions);
 
                 if (result.StatusCode == System.Net.HttpStatusCode.Unauthorized)
                 {
@@ -435,17 +423,17 @@ namespace CryptoManager.Net.UI.Services.Rest
                     if (user != null)
                     {
                         request = new HttpRequestMessage(HttpMethod.Delete, path);
-                        var authToken = await _authStateProvider.GetAccessTokenAsync();
+                        var authToken = await AuthStateProvider.GetAccessTokenAsync();
                         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", authToken);
 
                         // Refreshed, try the request again
-                        result = await _httpClient.SendAsync(request);
+                        result = await HttpClient.SendAsync(request);
                         if (result.IsSuccessStatusCode)
-                            data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(_jsonOptions);
+                            data = await result.Content.ReadFromJsonAsync<ApiResult<T>>(JsonOptions);
                     }
                     else
                     {
-                        await _authStateProvider.TokenInvalidAsync();
+                        await AuthStateProvider.TokenInvalidAsync();
                     }
                 }
 
@@ -467,14 +455,15 @@ namespace CryptoManager.Net.UI.Services.Rest
 
         private ApiError? ParseError(HttpResponseMessage responseMessage, ApiResult? result)
         {
-            if (responseMessage.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                return new ApiError { ErrorType = ErrorType.Unauthorized, Message = "Unauthorized" };
-
-            if (responseMessage.StatusCode == System.Net.HttpStatusCode.BadRequest)
-                return new ApiError { ErrorType = ErrorType.InvalidParameter, Message = "Request error" };
-
-            if (responseMessage.StatusCode == System.Net.HttpStatusCode.InternalServerError)
-                return new ApiError { ErrorType = ErrorType.SystemError, Message = "Internal server error" };
+            switch (responseMessage.StatusCode)
+            {
+                case System.Net.HttpStatusCode.Unauthorized:
+                    return new ApiError { ErrorType = ErrorType.Unauthorized, Message = "Unauthorized" };
+                case System.Net.HttpStatusCode.BadRequest:
+                    return new ApiError { ErrorType = ErrorType.InvalidParameter, Message = "Request error" };
+                case System.Net.HttpStatusCode.InternalServerError:
+                    return new ApiError { ErrorType = ErrorType.SystemError, Message = "Internal server error" };
+            }
 
             if (result == null)
                 return new ApiError { ErrorType = ErrorType.Unknown, Message = "Null response" };
@@ -497,7 +486,7 @@ namespace CryptoManager.Net.UI.Services.Rest
                 errorMessage += $" {error.Code}";
             errorMessage += $" {error.Message}";
 
-            _snackbar.Add(errorMessage, Severity.Warning);
+            Snackbar.Add(errorMessage, Severity.Warning);
             return Task.CompletedTask;
         }
 
@@ -506,10 +495,7 @@ namespace CryptoManager.Net.UI.Services.Rest
             if (error.ErrorType == ErrorType.Unauthorized) // Unauthorized, need to login again
                 return true;
 
-            if (error.Code == "-10001") // No API Key configured
-                return true;
-
-            return false;
+            return error.Code == "-10001"; // No API Key configured
         }
     }
 }

@@ -31,7 +31,7 @@
             {
                 <tr>
                     <td colspan="3">
-                        <MudText Style="padding: 20px; text-align: center;" >User has no assets</MudText>
+                        <MudText Style="padding: 20px; text-align: center;">User has no assets</MudText>
                     </td>
                 </tr>
             }
@@ -63,25 +63,26 @@
 
     protected override void OnInitialized()
     {
-        _timer = new Timer(async (x) => await UpdateBalanceAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(60));
+        _timer = new Timer(async (x) => await UpdateBalanceAsync(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(60));
     }
 
     private async Task UpdateBalanceAsync()
     {
         _loading = true;
         await BalanceService.GetAssetsAsync(
-            async data => {
+            async data =>
+            {
                 _assets = data;
                 _connectionIssues = false;
+                _loading = false;
                 await InvokeAsync(StateHasChanged);
             },
-            async x => {
+            async x =>
+            {
                 _connectionIssues = true;
+                _loading = false;
                 await InvokeAsync(StateHasChanged);
             });
-        Console.WriteLine("Loading done");
-        _loading = false;
-        StateHasChanged();
     }
 
     public void Dispose()

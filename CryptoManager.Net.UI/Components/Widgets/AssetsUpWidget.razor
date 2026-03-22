@@ -39,24 +39,23 @@
         </tbody>
     </MudSimpleTable>
 
-@if (!_assets.Any())
-{
-    <LoaderComponent />
-}
+    @if (!_assets.Any())
+    {
+        <LoaderComponent />
+    }
 </MudPaper>
 
 @code {
     private IEnumerable<ApiAsset> _assets = Array.Empty<ApiAsset>();
     private bool _connectionIssues;
-
     private Timer? _timer;
 
     protected override void OnInitialized()
     {
-        _timer = new Timer(async (x) => await UpdateBalanceAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(60));
+        _timer = new Timer(async (x) => await UpdateAsync(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60));
     }
 
-    private async Task UpdateBalanceAsync()
+    private async Task UpdateAsync()
     {
         await SymbolService.GetAssetsAsync(
             async data =>

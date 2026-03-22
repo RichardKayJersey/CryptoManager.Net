@@ -1,6 +1,7 @@
 ﻿@using CryptoManager.Net.UI.Models
 @using CryptoManager.Net.UI.Services
 @inject ExchangeService ExchangeService
+@implements IDisposable
 
 <MudPaper>
     <MudSimpleTable Dense="true">
@@ -20,7 +21,10 @@
                     </MudStack>
                 </th>
                 <th>symbols</th>
-                <th style="text-align: right">volume @if (_lastUpdated != null) { <span style="color: #4caf50">(@_lastUpdated.Value.ToString("dd-MM-yy HH:mm:ss"))</span> }</th>
+                <th style="text-align: right">volume @if (_lastUpdated != null) {
+                <span style="color: #4caf50">(@_lastUpdated.Value.ToString("dd-MM-yy HH:mm"))</span>
+                                }
+</th>
             </tr>
         </thead>
         <tbody>
@@ -45,9 +49,9 @@
     private IEnumerable<ApiExchange> _exchanges = Array.Empty<ApiExchange>();
     private bool _connectionIssues;
     private Timer? _timer;
+    private DateTime? _lastUpdated;
     private int _previousTotal;
     private int _stableCount;
-    private DateTime? _lastUpdated;
 
     protected override void OnInitialized()
     {
@@ -71,7 +75,7 @@
                     _stableCount++;
                     if (_stableCount >= 3)
                     {
-                        _timer?.Change(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+                        _timer?.Change(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
                     }
                 }
                 else

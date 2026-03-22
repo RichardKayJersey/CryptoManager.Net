@@ -49,17 +49,17 @@
     <div style="line-height: 30px; text-align: right; padding: 0 25px;">
         <MudTooltip Placement="Placement.Left">
             <ChildContent>
-                @if (StreamService.Connected && StreamService.Authenticated)
+                @switch (StreamService.Connected)
                 {
-                    <div>Connected, authenticated</div>
-                }
-                else if (StreamService.Connected)
-                {
-                    <div>Connected</div>
-                }
-                else
-                {
-                    <div>Disconnected</div>
+                    case true when StreamService.Authenticated:
+                        <div>Connected, authenticated</div>
+                        break;
+                    case true:
+                        <div>Connected</div>
+                        break;
+                    default:
+                        <div>Disconnected</div>
+                        break;
                 }
             </ChildContent>
         </MudTooltip>
@@ -73,7 +73,12 @@
     protected override void OnInitialized()
     {
         _timer = new Timer(async (x) => await UpdateAssetsAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(30));
-        StreamService.OnStatusChanged += () => InvokeAsync(StateHasChanged);
+        StreamService.OnStatusChanged += OnStreamStatusChanged;
+    }
+
+    private void OnStreamStatusChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
     }
 
     private async Task UpdateAssetsAsync()
@@ -83,7 +88,7 @@
             {
                 _assets = data.Items;
                 return Task.CompletedTask;
-            }, 
+            },
             error => Task.CompletedTask, assetType: AssetType.Crypto, page: 1, pageSize: 15);
 
         await InvokeAsync(StateHasChanged);
@@ -92,5 +97,6 @@
     public void Dispose()
     {
         _timer?.Dispose();
+        StreamService.OnStatusChanged -= OnStreamStatusChanged;
     }
 }
